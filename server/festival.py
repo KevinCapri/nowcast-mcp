@@ -101,6 +101,18 @@ def _comp_series(db, sido, sigungu):
     return hol, me, common, len(far)
 
 
+GU = re.compile(r"^\S+시 \S+구$")
+
+
+def gu_note(sigungu):
+    """일반구(○○시 ○○구)면 안내 한 줄. 개최 계획이 시 단위라 구를 정하지 못한 축제는 목록에 없다."""
+    if not GU.match(sigungu or ""):
+        return None
+    city = sigungu.split(" ")[0]
+    return (f"{city}의 축제는 개최 계획이 시 단위로 나와 구를 정하지 못한 것이 많아, 이 구에는 일부만 나온다. "
+            f"축제가 안 보여도 '축제가 없다'고 말하지 말고 '{city}에서 열린 축제는 구별로 나누지 못해 여기엔 안 나올 수 있다'고 말할 것.")
+
+
 def in_week(sido, sigungu, monday, holidays=()):
     """그 주(월–일)에 걸친 축제(문체부 계획): 이름, 계획 기간, 그 주에 든 행사 일수, 그중 주말·공휴일 일수."""
     c = A.canon(sido, sigungu)
@@ -177,6 +189,8 @@ def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
                "이유": "이 지역에서 그 축제의 지난 회차를 찾지 못했다(문체부 개최 계획 2023–2026 기준). "
                      "처음 여는 축제이거나 계획에 이름이 다르게 올랐을 수 있다.",
                "이 지역 축제(문체부 계획)": listed[:30]}
+        if gu_note(sigungu):
+            out["축제 안내"] = gu_note(sigungu)
         feedback.cant(out, "축제 지난 회차 없음")
         if ref:
             out["낮은 신뢰도 참고 범위"] = ref

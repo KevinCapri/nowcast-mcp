@@ -71,7 +71,7 @@ db = _ThreadDB(DB)
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.7.3"
+VERSION = "0.7.4"
 TOOLS_CHANGED = "2026-12-01"
 TOOLS = ["get_metadata", "list_regions", "get_movement", "analyze_region_week",
          "find_unusual_regions", "estimate_life_pop", "forecast_festival", "get_datalab_daily", "report_issue",
@@ -816,6 +816,9 @@ def _addons(r, sido, sigungu, wo, mon, hd, light=False):
     fest = safe.call("축제", festival.in_week, sido, sigungu, mon, hd)
     if fest:
         r["그 주 축제(문체부 계획 일정, 원인 단정 금지)"] = fest
+    gn = festival.gu_note(sigungu)
+    if gn:
+        r["축제 안내"] = gn
     bl, bc = safe.call("프로야구", baseball.week, sido, sigungu, mon, default=([], 0))
     if bl:
         r["그 주 프로야구 홈경기(KBO, 원인 단정 금지)"] = {"경기": bl, "관중 합계(명)": bc}

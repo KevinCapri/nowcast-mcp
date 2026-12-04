@@ -199,6 +199,9 @@ def region_calendar(db, sido, sigungu, start, end=""):
                   "날씨는 주마다 '그 주 날씨' 한 줄(관측소 값)이 있고(기간이 31일 안이면 '날마다 날씨'도), 큰 눈·비는 일정에도 넣었다.",
                   daily.WEATHER_RULE,
                   "자료 기준 뒤의 일정·유입은 없다. 그 뒤를 물으면 '이 서비스에는 ○○까지 있다'고 말하고 원출처를 안내할 것."]}
+    gn = festival.gu_note(sigungu)
+    if gn:
+        out["축제 안내"] = gn
     if wline:
         out["날씨 관측소"] = f"{st[1]}({st[0]}), {st[2]}. 관측소 값이라 산간·해안은 실제와 다를 수 있음"
     if sus_wos:
