@@ -1,5 +1,5 @@
 # 밤 배포: '오늘 밤 배포' 표시가 붙은 PR을 검사 통과 시 Merge하고 배포를 시작한다.
-# 20:50(본 배포)·22:50(고침 배포), 한국 시간. GitHub 예약은 몇 분~20분쯤 늦게 돌 수 있다.
+# 20:50(본 배포)·22:50(고침 배포), 한국 시간. GitHub 예약은 한 시간 넘게 늦게 돌 수도 있다.
 # 멈추려면 PR에서 표시를 떼면 된다. 손으로도 돌릴 수 있다(Run workflow).
 name: 밤 배포 (자동 Merge)
 
@@ -50,3 +50,14 @@ jobs:
       - name: 배포 시작
         if: env.merged != '0'
         run: gh workflow run main_nowcast-mcp.yml -R "$REPO" --ref main
+      # Actions가 시작시킨 배포는 끝나도 '배포 뒤 실제 서비스 확인'을 저절로 깨우지 않아서 직접 시작한다.
+      - name: 배포 끝나면 확인 시작
+        if: env.merged != '0'
+        run: |
+          sleep 20
+          rid=$(gh run list -R "$REPO" --workflow main_nowcast-mcp.yml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [ -z "$rid" ]; then echo "::error::방금 시작한 배포를 못 찾음"; exit 1; fi
+          if ! gh run watch "$rid" -R "$REPO" --exit-status --interval 30 > /dev/null; then
+            echo "::error::배포 실패 — 확인은 돌리지 않음"; exit 1
+          fi
+          gh workflow run live-check.yml -R "$REPO" --ref main
