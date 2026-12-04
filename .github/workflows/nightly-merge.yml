@@ -1,0 +1,52 @@
+# 밤 배포: '오늘 밤 배포' 표시가 붙은 PR을 검사 통과 시 Merge하고 배포를 시작한다.
+# 20:50(본 배포)·22:50(고침 배포), 한국 시간. GitHub 예약은 몇 분~20분쯤 늦게 돌 수 있다.
+# 멈추려면 PR에서 표시를 떼면 된다. 손으로도 돌릴 수 있다(Run workflow).
+name: 밤 배포 (자동 Merge)
+
+on:
+  schedule:
+    - cron: "50 11 * * *"   # 20:50 KST
+    - cron: "50 13 * * *"   # 22:50 KST
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: nightly-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      LABEL: 오늘 밤 배포
+    steps:
+      - name: 표시 붙은 PR Merge
+        run: |
+          prs=$(gh pr list -R "$REPO" --label "$LABEL" --state open --base main --json number --jq '.[].number' | sort -n)
+          if [ -z "$prs" ]; then echo "배포할 PR 없음"; exit 0; fi
+          # 한 번에 하나만(여러 PR은 앞 배포·확인이 끝난 뒤 다음 Merge — 하나로 몰아 넣는 게 원칙)
+          set -- $prs
+          if [ $# -gt 1 ]; then echo "::warning::표시 붙은 PR이 $#개 — 가장 앞의 #$1 하나만 Merge"; fi
+          prs=$1
+          merged=0
+          for n in $prs; do
+            if ! gh pr checks "$n" -R "$REPO" > /dev/null 2>&1; then
+              echo "::warning::#$n 검사가 아직 통과하지 않아 건너뜀"; continue
+            fi
+            if gh pr merge "$n" -R "$REPO" --squash --delete-branch; then
+              echo "#$n Merge"; merged=$((merged+1))
+            else
+              echo "::warning::#$n Merge 실패(충돌 등) — 건너뜀"
+            fi
+          done
+          echo "merged=$merged" >> "$GITHUB_ENV"
+      # Actions가 한 Merge는 배포를 저절로 깨우지 않아서 직접 시작한다.
+      - name: 배포 시작
+        if: env.merged != '0'
+        run: gh workflow run main_nowcast-mcp.yml -R "$REPO" --ref main
