@@ -58,31 +58,38 @@ def _worker_loop():
     일꾼이 멈추면 다시 띄운다 — 다른 일꾼이 이미 돌아 잠금 때문에 끝난 경우(코드 3)는 띄우지 않고,
     15분 안에 죽기를 세 번 되풀이하면 운영 메일 한 번 + 다시 띄우는 간격을 10분으로."""
     seen = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
-    proc, keep, started, quick, mailed, busy = None, True, 0.0, 0, False, False
+    proc, keep, started, quick, mailed, busy, hold = None, True, 0.0, 0, False, False, 0.0
+
+    def _mail(subject, body):
+        try:
+            sys.path.insert(0, str(WORKER.parents[1] / "pipeline"))
+            from notify import send
+            send(subject, body)
+        except Exception as e:
+            print("[update] 메일 실패", repr(e), flush=True)
     while True:
         try:
-            if keep and (proc is None or proc.poll() is not None):
+            if keep and (proc is None or proc.poll() is not None) and time.time() >= hold:
                 if proc is not None:
                     if proc.returncode == 3:           # worker.LOCKED_EXIT
                         print("[update] 다른 받기 일꾼이 돌고 있음 → 이 프로세스는 띄우지 않음", flush=True)
+                        _mail("받기 일꾼을 띄우지 않음", "같은 컨테이너에 다른 받기 일꾼이 돌고 있어 이 서버 프로세스는 받기 일꾼을 띄우지 않음. "
+                              "보통은 생기지 않는 일 — 서버 로그 확인.")
                         keep = False
                     else:
                         print(f"[update] 받기 일꾼 멈춤(코드 {proc.returncode}) → 다시 띄움", flush=True)
                         quick = quick + 1 if time.time() - started < 900 else 0
                         if quick >= 3 and not mailed:
                             mailed = True
-                            try:
-                                sys.path.insert(0, str(WORKER.parents[1] / "pipeline"))
-                                from notify import send
-                                send("받기 일꾼이 거듭 멈춤", f"켜진 지 15분 안에 {quick}번 멈춤(마지막 코드 {proc.returncode}). "
-                                     "자료 받기가 돌지 않고 있음 — 서버 로그 확인.")
-                            except Exception as e:
-                                print("[update] 메일 실패", repr(e), flush=True)
+                            _mail("받기 일꾼이 거듭 멈춤", f"켜진 지 15분 안에 {quick}번 멈춤(마지막 코드 {proc.returncode}). "
+                                  "자료 받기가 돌지 않고 있음 — 서버 로그 확인.")
                         if quick >= 3:
-                            time.sleep(600)
-                if keep:
+                            hold = time.time() + 600       # 10분 뒤에 다시(감시는 계속 돎)
+                if keep and time.time() >= hold:
                     proc = subprocess.Popen([sys.executable, str(WORKER)], cwd=WORKER.parents[1])
                     started = time.time()
+            if proc is not None and proc.poll() is None and time.time() - started > 900:
+                mailed, quick = False, 0                   # 15분 넘게 살면 회복으로 봄
             m = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
             if m > seen:
                 seen = m

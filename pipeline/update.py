@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import sqlite3
@@ -228,7 +229,7 @@ def manual_alert(st):
 RUNNING = DATA / "update.running"
 MINE = f"{os.uname().nodename} {os.getpid()} {dt.datetime.now(KST).isoformat(timespec='seconds')}\n"
 SKIPPED = 5          # 다른 쪽이 받는 중이라 건너뜀(0.7.5: 받기 일꾼이 끝나기를 기다렸다 다시 부름)
-STALE = 3 * 3600     # 이보다 오래된 '받는 중' 표시는 죽은 것으로 보고 치움(가장 긴 단계 KOPIS 2시간)
+STALE = 1800         # 이보다 오래 시각이 안 바뀐 '받는 중' 표시는 죽은 것으로 보고 치움(받는 동안 5분마다 시각을 새로 함)
 
 
 def acquire():
@@ -238,7 +239,12 @@ def acquire():
     for _ in range(2):
         try:
             fd = os.open(RUNNING, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, MINE.encode())
+            try:
+                os.write(fd, MINE.encode())
+            except OSError:
+                os.close(fd)
+                RUNNING.unlink(missing_ok=True)
+                raise
             os.close(fd)
             return True
         except FileExistsError:
@@ -249,7 +255,12 @@ def acquire():
             if age < STALE:
                 return False
             print(f"오래된 '받는 중' 표시({int(age // 60)}분) 치움", flush=True)
-            RUNNING.unlink(missing_ok=True)
+            try:
+                old = RUNNING.read_text()
+                if time.time() - RUNNING.stat().st_mtime >= STALE and RUNNING.read_text() == old:
+                    RUNNING.unlink(missing_ok=True)
+            except OSError:
+                pass
     return False
 
 
@@ -262,9 +273,17 @@ def main():
             who = "?"
         print(f"다른 서버·갱신이 받는 중({who}) → 건너뜀", flush=True)
         return SKIPPED
+    import threading
+    stop = threading.Event()
+
+    def beat():                       # 5분마다 표시 시각을 새로 함(긴 단계 중에도 살아 있음을 알림)
+        while not stop.wait(300):
+            alive()
+    threading.Thread(target=beat, daemon=True).start()
     try:
         return _main()
     finally:
+        stop.set()
         release()
 
 
@@ -273,7 +292,7 @@ def release():
     try:
         if RUNNING.read_text() == MINE:
             RUNNING.unlink(missing_ok=True)
-    except FileNotFoundError:
+    except OSError:
         pass
 
 

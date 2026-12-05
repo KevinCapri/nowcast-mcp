@@ -37,6 +37,7 @@ SUMMARY = DATA / "service_build.json"
 LOCK = SRC.parent / "update.lock"     # 받기(pipeline/update.py)와 같은 잠금 — 받는 도중에 복사하지 않게
 RUNNING = SRC.parent / "update.running"   # 받기의 '받는 중' 표시(컨테이너 사이에도 먹는 O_EXCL 파일)
 BUILD_TIMEOUT = int(os.environ.get("SERVICE_BUILD_TIMEOUT", 3 * 3600))
+STALE = 1800                          # pipeline/update.py STALE과 같게
 
 
 def _avail_mb():
@@ -79,13 +80,20 @@ class quiet_data:
             try:
                 fd = os.open(RUNNING, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 self.mine = f"{os.uname().nodename} {os.getpid()} 읽기 {time.time()}\n"
-                os.write(fd, self.mine.encode())
-                os.close(fd)
+                try:
+                    os.write(fd, self.mine.encode())
+                finally:
+                    os.close(fd)
+                if RUNNING.read_text() != self.mine:      # 쓰기가 덜 됐으면 내 것으로 치우고 다시
+                    RUNNING.unlink(missing_ok=True)
+                    raise OSError("받는 중 표시 쓰기 실패")
                 break
             except FileExistsError:
                 try:
-                    if time.time() - RUNNING.stat().st_mtime > 3 * 3600:   # update.py와 같은 기준(단계마다 시각을 새로 함)
-                        RUNNING.unlink(missing_ok=True)
+                    if time.time() - RUNNING.stat().st_mtime > STALE:     # update.py와 같은 기준(받는 동안 5분마다 시각을 새로 함)
+                        old = RUNNING.read_text()
+                        if time.time() - RUNNING.stat().st_mtime > STALE and RUNNING.read_text() == old:
+                            RUNNING.unlink(missing_ok=True)
                         continue
                 except FileNotFoundError:
                     continue
@@ -140,21 +148,35 @@ def _copy(dst):
         src.close()
 
 
-MART_TABLES = ("moves", "datalab_daily", "holidays", "holiday_week", "region_map", "tourism_monthly", "tourism_meta",
-               "kosis_life_pop", "kosis_reg_pop", "kosis_foreigners", "kosis_commute", "kosis_migration")
+NOT_MART = {"weather_daily", "weather_week", "weather_meta", "source_status", "source_arrived", "raw_check",
+            "kopis_state", "kopis_backfill", "kopis_unmatched"}   # 마트와 상관없이 날마다 바뀌는 표
+SMALL = 60000                                                     # 이보다 작은 표는 내용까지 해시
 
 
-def data_fingerprint():
-    """마트가 기대는 표마다 (줄 수, 가장 큰 rowid). 날씨·받기 기록처럼 마트와 상관없는 표는 뺌
-    (받기는 끝날 때마다 source_status를 다시 써서 파일 시각으로는 늘 '바뀜'이 됨)."""
-    con = sqlite3.connect(f"file:{SRC}?mode=ro", uri=True)
+def data_fingerprint(path=None):
+    """마트와 상관없는 표를 뺀 모든 표마다 (줄 수, 가장 큰 rowid, 작은 표는 내용 해시).
+    받기는 끝날 때마다 source_status를 다시 써서 파일 시각으로는 늘 '바뀜'이 되므로 표 단위로 본다."""
+    con = sqlite3.connect(f"file:{path or SRC}?mode=ro", uri=True, timeout=60)
     out = {}
-    for t in MART_TABLES:
-        try:
-            out[t] = list(con.execute(f"SELECT COUNT(*), MAX(rowid) FROM {t}").fetchone())
-        except sqlite3.Error:
-            out[t] = None
-    con.close()
+    try:
+        names = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        for t in names:
+            if t in NOT_MART or t.startswith("sqlite_"):
+                continue
+            try:
+                n, mx = con.execute(f"SELECT COUNT(*), MAX(rowid) FROM {t}").fetchone()
+            except sqlite3.Error:
+                out[t] = None
+                continue
+            h = None
+            if n < SMALL:
+                hh = hashlib.sha256()
+                for row in con.execute(f"SELECT * FROM {t} ORDER BY rowid"):
+                    hh.update(repr(row).encode())
+                h = hh.hexdigest()[:16]
+            out[t] = [n, mx, h]
+    finally:
+        con.close()
     return out
 
 
@@ -169,9 +191,12 @@ def needed():
     if info.get("지문") != fingerprint():
         return True
     try:
-        return info.get("자료 지문") != data_fingerprint()
-    except Exception:
+        fp = data_fingerprint()
+    except Exception:                         # 받는 중이라 못 읽으면 만듦(만들기 안 복사는 받기 잠금을 지킴)
         return True
+    if any(v is None for v in fp.values()):
+        return True
+    return info.get("자료 지문") != fp
 
 
 def _summary_update(**kv):
@@ -209,7 +234,8 @@ def _watch_today():
     px.__dict__.update(_dt.__dict__)
     px.date = _CountDate
     for m in list(sys.modules.values()):
-        if getattr(m, "dt", None) is _dt:
+        f = getattr(m, "__file__", "") or ""
+        if getattr(m, "dt", None) is _dt and f.startswith(str(HERE)):
             m.dt = px
 
 
@@ -248,11 +274,36 @@ def build():
         pass
     low = {"MB": _avail_mb(), "at": None}
 
+    parent = os.environ.get("NOWCAST_ANSWER_PID")
+
+    def rss(pid):
+        try:
+            for line in open(f"/proc/{pid}/status"):
+                if line.startswith("VmRSS"):
+                    return int(line.split()[1]) // 1024
+        except OSError:
+            return None
+
+    def cgroup_mb():
+        for f in ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes"):
+            try:
+                return int(open(f).read().strip()) // 1048576
+            except (OSError, ValueError):
+                continue
+        return None
+
     def sample():
         while True:
             a = _avail_mb()
             if a is not None and (low["MB"] is None or a < low["MB"]):
                 low.update(MB=a, at=round(time.time() - t_all))
+            ans, mine = (rss(parent) if parent else None), rss(os.getpid())
+            if ans is not None and mine is not None and ans + mine > low.get("답하기+만들기 최대 MB", 0):
+                low["답하기+만들기 최대 MB"] = ans + mine
+                low["그때 답하기 MB"] = ans
+            cg = cgroup_mb()
+            if cg is not None and cg > low.get("컨테이너 최대 MB", 0):
+                low["컨테이너 최대 MB"] = cg
             time.sleep(1)
     import threading
     threading.Thread(target=sample, daemon=True).start()
@@ -260,10 +311,11 @@ def build():
         prev = json.loads(SUMMARY.read_text(encoding="utf-8"))
     except Exception:
         prev = {}
-    prev_counts = prev.get("줄 수") or {}
-    _summary_update(**{"만들기 시작(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-                       "만드는 중": True, "직전 끼움": prev.get("끼움"), "끼움": None})
-    data_fp = data_fingerprint()
+    prev_counts = (prev.get("줄 수") or {}) if prev.get("끼움") else (prev.get("직전 끼운 줄 수") or {})
+    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
+    SUMMARY.write_text(json.dumps({"만들기 시작(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                                   "만드는 중": True, "끼움": None, "직전 끼움": prev.get("끼움"),
+                                   "직전 끼운 줄 수": prev_counts}, ensure_ascii=False, indent=1), encoding="utf-8")
 
     def step(name, t0, rows=None, extra=None):
         s = {"단계": name, "초": round(time.time() - t0, 1), "최대 메모리 MB": _peak_mb(), "남은 메모리 MB": _avail_mb()}
@@ -276,6 +328,7 @@ def build():
 
     t = time.time()
     _copy(new)
+    data_fp = data_fingerprint(new)           # 복사본에서(받기와 같은 시점, 잠금 문제 없음)
     step("복사", t, extra={"MB": round(new.stat().st_size / 1048576, 1)})
 
     # 계산 코드는 복사본을 읽게(이 프로세스 안에서만)
@@ -418,6 +471,7 @@ def build():
         if isinstance(out, dict):
             out = {k: v for k, v in out.items() if not k.startswith("다음 회차")}
         con.execute("INSERT INTO m5_festival VALUES(?,?,?,?,?)", (code_of(sd, sg), sd, sg, name, _j(out)))
+    _phase("M5-first_time")
     con.execute("CREATE TABLE m5_first_time(code, sido, sigungu, v)")
     for sd, sg in regs:
         con.execute("INSERT INTO m5_first_time VALUES(?,?,?,?)", (code_of(sd, sg), sd, sg, _j(F.first_time(db, sd, sg))))
@@ -478,6 +532,15 @@ def build():
                 diff += 1
     extra = len(set(m1) - seen_keys)              # 마트에만 있는 줄(기간 순위 표에 없어야 할 것이 든 경우)
     diff += extra
+    rank_diff = 0
+    for (wo,) in con.execute("SELECT DISTINCT wo FROM m1_week WHERE rank_no IS NOT NULL ORDER BY wo DESC LIMIT 4").fetchall():
+        live = [r["지역"] for r in A.rank_week(db, wo)]
+        mart = [f"{a} {b}" for a, b in con.execute(
+            "SELECT sido, sigungu FROM m1_week WHERE wo=? AND rank_no IS NOT NULL ORDER BY rank_no", (wo,))]
+        n_cmp += 1
+        if live != mart:
+            rank_diff += 1
+    diff += rank_diff
     import random
     rnd = random.Random(0)
     for sd, sg in rnd.sample(regs, min(20, len(regs))):
@@ -485,7 +548,7 @@ def build():
         n_cmp += 1
         if saved != _j(S._profile(sd, sg)):
             diff += 1
-    step("몰래 대조", t, extra={"견준 수": n_cmp, "다른 수": diff, "마트에만 있는 줄": extra,
+    step("몰래 대조", t, extra={"견준 수": n_cmp, "다른 수": diff, "마트에만 있는 줄": extra, "순위 다른 주(최근 4주)": rank_diff,
                              "뜻": "같은 계산을 다른 길(기간 순위 표·지역 성격)로 다시 불러 옮겨 적기를 확인 — 데워진 서버와의 글자 대조는 0.7.6 전후 비교"})
     latest = con.execute("SELECT MAX(week_order) FROM moves WHERE direction='유입' AND category='시군구'").fetchone()[0]
     m1_last = con.execute("SELECT MAX(wo) FROM m1_week").fetchone()[0]
@@ -527,6 +590,7 @@ def build():
         "줄 수": counts,
         "코드 없는 줄": nulls,
         "자료 지문": data_fp,
+        "직전 끼운 줄 수": prev_counts,             # 이번에 못 끼우면 다음 비교 기준으로 이어 감
         "경고": warnings,
         "단계": steps,
         "문제": problems,

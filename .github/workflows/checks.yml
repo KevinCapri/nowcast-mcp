@@ -20,6 +20,10 @@ jobs:
         run: python pipeline/check_manual_data.py
       - name: 동시 요청 DB 창구
         run: python tests/thread_db.py
+      - name: 받기 일꾼·service.db 만들기 불러오기
+        run: |
+          python server/servicedb.py fingerprint
+          python -c "import sys; sys.path.insert(0, 'server'); import worker"
       - name: 서비스 패키지 설치
         run: pip install -r requirements.txt
       - name: 날짜별 방문자 지역 코드 중복 시험

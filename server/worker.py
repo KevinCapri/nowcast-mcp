@@ -7,7 +7,7 @@ server_http.py가 켜질 때 이 파일을 따로 된 프로세스로 띄운다(
 - 날씨: WEATHER_HOUR시에 pipeline/update.py weather
 - 받기가 끝나면(다른 쪽이 받는 중이면 그게 끝날 때까지 기다린 뒤) 신호 파일(SIGNAL)의 시각을 바꾼다
   → 답하는 프로세스가 보고 목록·장날을 다시 읽는다(0.7.4와 같은 일)
-- 마지막 백업이 6일 넘게 지났으면 nowcast.db 백업(네 판 보관)
+- 마지막 백업이 6일 넘게 지났으면 nowcast.db 백업(네 판 보관, 만들기 고리에서)
 - 그다음(답하는 쪽 다시 계산과 안 겹치게 BUILD_DELAY 뒤) service.db 만들기 — 받기와 따로 된 고리에서,
   마트가 기대는 자료나 코드가 바뀌었을 때만, 따로 된 프로세스로(끝나면 메모리를 돌려줌),
   제한 시간을 넘기면 죽이고 운영 메일
@@ -91,14 +91,22 @@ def _owner_dead():
 
 
 def _wait_not_running(limit=4 * 3600):
-    """다른 쪽(옛 컨테이너·떨어져 나간 받기)이 받는 중이면 끝날 때까지 기다림. 주인이 죽은 표시면 치움."""
+    """다른 쪽(옛 컨테이너·떨어져 나간 받기)이 받는 중이면 끝날 때까지 기다림.
+    주인이 이 컨테이너의 죽은 프로세스이거나, 시각이 STALE 넘게 안 바뀐(받는 쪽은 5분마다 새로 함) 표시는 치움."""
     end = time.time() + limit
     while servicedb.RUNNING.exists() and time.time() < end:
-        if _owner_dead():
+        try:
             text = servicedb.RUNNING.read_text()
-            log("주인이 죽은 '받는 중' 표시 치움", text.strip())
-            if servicedb.RUNNING.read_text() == text:
-                servicedb.RUNNING.unlink(missing_ok=True)
+            age = time.time() - servicedb.RUNNING.stat().st_mtime
+        except OSError:
+            continue
+        if _owner_dead() or age > servicedb.STALE:
+            log("죽은 '받는 중' 표시 치움", text.strip(), f"{int(age)}초")
+            try:
+                if servicedb.RUNNING.read_text() == text:
+                    servicedb.RUNNING.unlink(missing_ok=True)
+            except OSError:
+                pass
             break
         time.sleep(30)
 
@@ -118,6 +126,8 @@ def backup():
     tmp = Path("/tmp") / ("backup_" + name.name)
     part = name.with_suffix(".part")
     st = {"시각": dt.datetime.now(KST).isoformat(timespec="seconds"), "파일": name.name}
+    for p in BACKUP_DIR.glob("*.part"):                 # 지난번에 죽어 남은 찌꺼기
+        p.unlink(missing_ok=True)
     try:
         servicedb._clean(tmp)
         with servicedb.quiet_data():
@@ -150,30 +160,53 @@ def backup():
 
 
 BUILD_WANTED = None   # threading.Event — main에서 만듦
+BUILD_PROC = None     # 도는 만들기(받기가 시작되면 자리를 내주게)
 
 
 def build_loop():
-    """받기 고리와 따로: 받기가 만들기를 기다리지 않게(만들기가 길어도 다음 날 받기 시각이 밀리지 않음)."""
+    """받기 고리와 따로: 받기가 만들기를 기다리지 않게(만들기가 길어도 다음 날 받기 시각이 밀리지 않음).
+    백업(cifs 복사)도 여기서 — 받기 고리가 멈추지 않게."""
+    global BUILD_PROC
     while True:
         BUILD_WANTED.wait()
         BUILD_WANTED.clear()
         try:
+            age = _last_backup_age_days()
+            if age is None or age > BACKUP_EVERY_DAYS:
+                backup()
             time.sleep(BUILD_DELAY)
             log("service.db 만들기 시작")
             BUILD_BUSY.write_text(str(time.time()))
+            env = dict(os.environ, NOWCAST_ANSWER_PID=str(os.getppid()))
+            BUILD_PROC = subprocess.Popen([sys.executable, str(SERVICEDB), "build", "--if-needed"], cwd=ROOT, env=env)
             try:
-                b = _run([str(SERVICEDB), "build", "--if-needed"], timeout=servicedb.BUILD_TIMEOUT)
+                b = BUILD_PROC.wait(timeout=servicedb.BUILD_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                BUILD_PROC.kill()
+                BUILD_PROC.wait()
+                b = "제한 시간 넘김"
             finally:
+                BUILD_PROC = None
                 BUILD_BUSY.unlink(missing_ok=True)
             log(f"service.db 만들기 끝 (코드 {b})")
-            if b not in (0, 1, 2, 4):                   # 1·2는 servicedb가 직접 메일, 4는 다른 만들기가 도는 중
+            if b == -15:                                # 받기에 자리 내줌(아래 run_update) — 다음 신호 뒤 다시 만듦
+                servicedb._summary_update(**{"만드는 중": False, "끼움": False, "문제": ["받기가 시작돼 자리 내줌"]})
+            elif b not in (0, 1, 2, 4):                 # 1·2는 servicedb가 직접 메일, 4는 다른 만들기가 도는 중
                 mail("service.db 만들기 멈춤", f"코드 {b} — 제한 시간({servicedb.BUILD_TIMEOUT}초)을 넘겼거나 죽음. "
                      "서비스는 그대로(0.7.5는 service.db를 읽지 않음).")
         except Exception as e:
             log("만들기 고리 오류", repr(e))
 
 
+def _yield_build():
+    p = BUILD_PROC
+    if p is not None and p.poll() is None:
+        log("받기가 시작돼 도는 만들기를 멈춤")
+        p.terminate()
+
+
 def run_update():
+    _yield_build()                                      # 받기·답하는 쪽 다시 계산과 만들기가 겹치지 않게
     code = _run([str(UPDATE)])
     log(f"받기 끝 (코드 {code})")
     if code == SKIPPED:                                 # 다른 쪽이 받는 중이었음 → 끝나길 기다렸다 한 번 더
@@ -182,9 +215,6 @@ def run_update():
         log(f"다시 받기 끝 (코드 {code})")
     _wait_not_running()
     SIGNAL.touch()                                      # 답하는 프로세스가 목록·장날을 다시 읽음
-    age = _last_backup_age_days()
-    if age is None or age > BACKUP_EVERY_DAYS:
-        backup()
     BUILD_WANTED.set()
 
 
@@ -207,6 +237,10 @@ def late_loop():
             log("날씨 시작")
             code = _run([str(UPDATE), "weather"])
             log(f"날씨 끝 (코드 {code})")
+            if code == SKIPPED:
+                _wait_not_running()
+                code = _run([str(UPDATE), "weather"])
+                log(f"날씨 다시 끝 (코드 {code})")
         except Exception as e:
             log("날씨 고리 오류", repr(e))
 
