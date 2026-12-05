@@ -36,7 +36,7 @@ KEEP = DATA / "service.db"
 SUMMARY = DATA / "service_build.json"
 LOCK = SRC.parent / "update.lock"     # 받기(pipeline/update.py)와 같은 잠금 — 받는 도중에 복사하지 않게
 RUNNING = SRC.parent / "update.running"   # 받기의 '받는 중' 표시(컨테이너 사이에도 먹는 O_EXCL 파일)
-BUILD_TIMEOUT = int(os.environ.get("SERVICE_BUILD_TIMEOUT", 2 * 3600))
+BUILD_TIMEOUT = int(os.environ.get("SERVICE_BUILD_TIMEOUT", 3 * 3600))
 
 
 def _avail_mb():
@@ -64,11 +64,13 @@ def fingerprint():
 
 class quiet_data:
     """nowcast.db를 읽는 동안 받기가 시작되지 않게: update.py와 같은 '받는 중' 표시를 잡고(컨테이너 사이) +
-    update.lock(같은 컨테이너). 받는 중이면 최대 wait초 기다리고, 그래도 안 되면 RuntimeError."""
+    update.lock(같은 컨테이너). 받는 중이면 최대 wait초 기다리고, 그래도 안 되면 RuntimeError.
+    표시는 내가 만든 것일 때만 지운다."""
 
     def __init__(self, wait=1800):
         self.wait = wait
         self.lk = None
+        self.mine = None
 
     def __enter__(self):
         import fcntl
@@ -76,12 +78,13 @@ class quiet_data:
         while True:
             try:
                 fd = os.open(RUNNING, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, f"{os.uname().nodename} {os.getpid()} 읽기(service.db·백업)\n".encode())
+                self.mine = f"{os.uname().nodename} {os.getpid()} 읽기 {time.time()}\n"
+                os.write(fd, self.mine.encode())
                 os.close(fd)
                 break
             except FileExistsError:
                 try:
-                    if time.time() - RUNNING.stat().st_mtime > 3 * 3600:   # update.py와 같은 기준으로 죽은 표시 치움
+                    if time.time() - RUNNING.stat().st_mtime > 3 * 3600:   # update.py와 같은 기준(단계마다 시각을 새로 함)
                         RUNNING.unlink(missing_ok=True)
                         continue
                 except FileNotFoundError:
@@ -89,16 +92,19 @@ class quiet_data:
                 if time.time() > end:
                     raise RuntimeError("받는 중이 오래 이어져 nowcast.db를 읽지 못함")
                 time.sleep(30)
-        self.lk = open(LOCK, "a")
-        while True:
-            try:
-                fcntl.flock(self.lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return self
-            except OSError:
-                if time.time() > end:
-                    self.__exit__(None, None, None)
-                    raise RuntimeError("update.lock을 잡지 못함")
-                time.sleep(10)
+        try:
+            self.lk = open(LOCK, "a")
+            while True:
+                try:
+                    fcntl.flock(self.lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return self
+                except OSError:
+                    if time.time() > end:
+                        raise RuntimeError("update.lock을 잡지 못함")
+                    time.sleep(10)
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
 
     def __exit__(self, *a):
         import fcntl
@@ -109,7 +115,12 @@ class quiet_data:
                 pass
             self.lk.close()
             self.lk = None
-        RUNNING.unlink(missing_ok=True)
+        try:
+            if self.mine and RUNNING.read_text() == self.mine:
+                RUNNING.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.mine = None
 
 
 def _clean(p):
@@ -129,8 +140,26 @@ def _copy(dst):
         src.close()
 
 
+MART_TABLES = ("moves", "datalab_daily", "holidays", "holiday_week", "region_map", "tourism_monthly", "tourism_meta",
+               "kosis_life_pop", "kosis_reg_pop", "kosis_foreigners", "kosis_commute", "kosis_migration")
+
+
+def data_fingerprint():
+    """마트가 기대는 표마다 (줄 수, 가장 큰 rowid). 날씨·받기 기록처럼 마트와 상관없는 표는 뺌
+    (받기는 끝날 때마다 source_status를 다시 써서 파일 시각으로는 늘 '바뀜'이 됨)."""
+    con = sqlite3.connect(f"file:{SRC}?mode=ro", uri=True)
+    out = {}
+    for t in MART_TABLES:
+        try:
+            out[t] = list(con.execute(f"SELECT COUNT(*), MAX(rowid) FROM {t}").fetchone())
+        except sqlite3.Error:
+            out[t] = None
+    con.close()
+    return out
+
+
 def needed():
-    """만들 필요가 있나: 보관본이 없음 / 코드 지문이 다름 / 마지막 만든 뒤 nowcast.db가 바뀜."""
+    """만들 필요가 있나: 보관본이 없음 / 지난번에 못 끼움 / 코드 지문이 다름 / 마트가 기대는 자료가 바뀜."""
     try:
         info = json.loads(SUMMARY.read_text(encoding="utf-8"))
     except Exception:
@@ -140,9 +169,20 @@ def needed():
     if info.get("지문") != fingerprint():
         return True
     try:
-        return SRC.stat().st_mtime > info.get("원본 시각", 0)
-    except OSError:
+        return info.get("자료 지문") != data_fingerprint()
+    except Exception:
         return True
+
+
+def _summary_update(**kv):
+    try:
+        d = json.loads(SUMMARY.read_text(encoding="utf-8"))
+    except Exception:
+        d = {}
+    d.update(kv)
+    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
+    SUMMARY.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    return d
 
 
 # ── 오늘 날짜 부름 세기 ─────────────────────────────────────────
@@ -220,10 +260,10 @@ def build():
         prev = json.loads(SUMMARY.read_text(encoding="utf-8"))
     except Exception:
         prev = {}
-    prev.update({"만들기 시작(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"), "만드는 중": True})
-    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
-    SUMMARY.write_text(json.dumps(prev, ensure_ascii=False, indent=1), encoding="utf-8")
-    src_mtime = SRC.stat().st_mtime
+    prev_counts = prev.get("줄 수") or {}
+    _summary_update(**{"만들기 시작(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                       "만드는 중": True, "직전 끼움": prev.get("끼움"), "끼움": None})
+    data_fp = data_fingerprint()
 
     def step(name, t0, rows=None, extra=None):
         s = {"단계": name, "초": round(time.time() - t0, 1), "최대 메모리 MB": _peak_mb(), "남은 메모리 MB": _avail_mb()}
@@ -262,6 +302,7 @@ def build():
     t = time.time()
     con.execute("CREATE INDEX IF NOT EXISTS svc_moves_week ON moves(week)")
     con.execute("CREATE INDEX IF NOT EXISTS svc_tourism_ym ON tourism_monthly(ym)")
+    con.execute("CREATE INDEX IF NOT EXISTS svc_moves_wo ON moves(week_order)")
     codes = _region_code(con)
     con.commit()
     names = set(con.execute("SELECT DISTINCT sido, sigungu FROM moves WHERE category='시군구'").fetchall())
@@ -328,6 +369,9 @@ def build():
     con.execute("CREATE INDEX m1_reg ON m1_week(code, wo)")
     con.commit()
     step("M1 주 판정", t, rows=len(rows), extra={"판정 없음 줄": sum(1 for r in rows if not r[4])})
+    import gc
+    del rows, byw, memo
+    gc.collect()
 
     # M2 같은 주 — 주 짝 + 그 주에 있었던 일(자료 첫 주 ~ 공휴일 표 마지막 날이 든 주)
     _phase("M2")
@@ -358,6 +402,7 @@ def build():
     con.execute("CREATE INDEX m2_pair_k ON m2_pair(wo)")
     con.execute("CREATE INDEX m2_ev_k ON m2_events(code, wo)")
     con.commit()
+    gc.collect()
     step("M2 같은 주", t, rows=n_ev, extra={"주": len(weeks), "마지막 주": weeks[-1] if weeks else None})
 
     # M5 축제 회차 — 축제 이름마다 지금 결과('다음 회차' 줄은 오늘 날짜에 기대므로 빼고 저장, 요청 때 붙임)
@@ -395,7 +440,8 @@ def build():
     daily._build_wobble(db)
     wob = daily._WOBBLE.get("v") or {}
     con.execute("CREATE TABLE m10_wobble(code, sido, sigungu, v)")
-    con.executemany("INSERT INTO m10_wobble VALUES(?,?,?,?)", [(code_of(k[0], k[1]), k[0], k[1], v) for k, v in wob.items()])
+    by_canon_code = {A.canon(sd, sg): c for (sd, sg), c in codes.items()}
+    con.executemany("INSERT INTO m10_wobble VALUES(?,?,?,?)", [(by_canon_code.get(k), k[0], k[1], v) for k, v in wob.items()])
     con.commit()
     step("M10 비교표", t, rows=len(wob))
 
@@ -428,7 +474,7 @@ def build():
             r = m1.get(k)
             want = (w["ratio"], w["verdict"], w["dev"], w["final"], w["s"], w["method"], w["v"],
                     None if w["hol"] is None else _j(w["hol"]), w["com"], w["hol_adj"], int(w["suspect"]))
-            if not r or tuple(r[3:]) != want:
+            if not r or _j(list(r[3:])) != _j(list(want)):
                 diff += 1
     extra = len(set(m1) - seen_keys)              # 마트에만 있는 줄(기간 순위 표에 없어야 할 것이 든 경우)
     diff += extra
@@ -440,8 +486,8 @@ def build():
         if saved != _j(S._profile(sd, sg)):
             diff += 1
     step("몰래 대조", t, extra={"견준 수": n_cmp, "다른 수": diff, "마트에만 있는 줄": extra,
-                             "뜻": "같은 계산을 다른 길(기간 순위 표·지역 성격)로 다시 불러 옮겨 적기를 확인 — 데워진 서버와의 글자 대조는 0.7.6 전후 비교(6-5)"})
-    latest = con.execute("SELECT MAX(week_order) FROM moves").fetchone()[0]
+                             "뜻": "같은 계산을 다른 길(기간 순위 표·지역 성격)로 다시 불러 옮겨 적기를 확인 — 데워진 서버와의 글자 대조는 0.7.6 전후 비교"})
+    latest = con.execute("SELECT MAX(week_order) FROM moves WHERE direction='유입' AND category='시군구'").fetchone()[0]
     m1_last = con.execute("SELECT MAX(wo) FROM m1_week").fetchone()[0]
     counts = {t_: con.execute(f"SELECT COUNT(*) FROM {t_}").fetchone()[0] for t_ in
               ("m9_profile", "m1_week", "m2_pair", "m2_events", "m5_festival", "m5_first_time", "m8_site", "m10_wobble", "m11_fit")}
@@ -450,8 +496,16 @@ def build():
     empty = [k for k, v in counts.items() if not v]
     if empty:
         problems.append(f"빈 마트: {empty}")
+    warnings = []
     if side_fail:
-        problems.append(f"곁가지 실패(메일 대신 여기): {side_fail}")
+        warnings.append(f"곁가지 실패(지금 서비스와 같은 곁가지 — 안 끼울 까닭은 아님): {side_fail}")
+    for t_, n_ in counts.items():                         # 직전보다 크게 줄면 문제
+        if prev_counts.get(t_) and n_ < prev_counts[t_] * 0.95:
+            problems.append(f"{t_} 줄 수 {prev_counts[t_]} → {n_}(5% 넘게 줄어듦)")
+    nulls = {t_: con.execute(f"SELECT COUNT(*) FROM {t_} WHERE code IS NULL").fetchone()[0]
+             for t_ in ("m9_profile", "m1_week", "m2_events", "m5_festival", "m5_first_time", "m10_wobble")}
+    if nulls.get("m1_week") or nulls.get("m9_profile"):
+        problems.append(f"코드 없는 줄: {nulls}")
     if diff:
         problems.append(f"몰래 대조 다른 수 {diff}")
 
@@ -471,7 +525,9 @@ def build():
         "코드 판": getattr(S, "VERSION", None),
         "오늘 날짜 부름": TODAY["by"],
         "줄 수": counts,
-        "원본 시각": src_mtime,
+        "코드 없는 줄": nulls,
+        "자료 지문": data_fp,
+        "경고": warnings,
         "단계": steps,
         "문제": problems,
     }
@@ -498,6 +554,8 @@ def build():
     info["전체 초"] = round(time.time() - t_all, 1)
     info["최대 메모리 MB"] = _peak_mb()
     info["가장 적었던 남은 메모리 MB"] = low
+    ru = resource.getrusage(resource.RUSAGE_SELF)
+    info["CPU 초"] = round(ru.ru_utime + ru.ru_stime, 1)
     info["문제"] = problems
     info["만드는 중"] = False
     ok = not problems
@@ -525,7 +583,17 @@ def build():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["build"]:
+        import fcntl
+        LOCAL.mkdir(parents=True, exist_ok=True)
+        _blk = open(LOCAL / "build.lock", "w")          # 만들기 둘이 겹치지 않게(떨어져 나간 만들기 포함)
+        try:
+            fcntl.flock(_blk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("[servicedb] 다른 만들기가 돌고 있음 → 안 만듦", flush=True)
+            sys.exit(4)
         if "--if-needed" in sys.argv and not needed():
+            _summary_update(**{"마지막 확인(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                               "마지막 확인 결과": "바뀐 것 없음 → 안 만듦"})
             print("[servicedb] 바뀐 것 없음 → 안 만듦", flush=True)
             sys.exit(0)
         try:
@@ -533,6 +601,11 @@ if __name__ == "__main__":
         except Exception as e:
             import traceback
             traceback.print_exc()
+            try:
+                _summary_update(**{"만드는 중": False, "끼움": False, "문제": [f"만들기 실패 {e!r}"]})
+                _clean(LOCAL / "service_new.db")
+            except Exception:
+                pass
             sys.path.insert(0, str(ROOT / "pipeline"))
             try:
                 from notify import send

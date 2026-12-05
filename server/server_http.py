@@ -50,11 +50,15 @@ def _after_update():
     guard.mark_reload()            # 이 직후 느린 요청은 cold로 표시(속도 모니터링)
 
 
+BUILD_BUSY = Path("/tmp/nowcast_build_busy")
+
+
 def _worker_loop():
     """0.7.5: 받기는 따로 된 일꾼(worker.py)이 한다. 일꾼을 띄우고, 받기가 끝났다는 신호를 보면 _after_update.
-    일꾼이 멈추면 1분 뒤 다시 띄운다(다른 일꾼이 이미 돌아 잠금 때문에 끝난 경우는 다시 띄우지 않음)."""
+    일꾼이 멈추면 다시 띄운다 — 다른 일꾼이 이미 돌아 잠금 때문에 끝난 경우(코드 3)는 띄우지 않고,
+    15분 안에 죽기를 세 번 되풀이하면 운영 메일 한 번 + 다시 띄우는 간격을 10분으로."""
     seen = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
-    proc, keep = None, True
+    proc, keep, started, quick, mailed, busy = None, True, 0.0, 0, False, False
     while True:
         try:
             if keep and (proc is None or proc.poll() is not None):
@@ -64,13 +68,32 @@ def _worker_loop():
                         keep = False
                     else:
                         print(f"[update] 받기 일꾼 멈춤(코드 {proc.returncode}) → 다시 띄움", flush=True)
+                        quick = quick + 1 if time.time() - started < 900 else 0
+                        if quick >= 3 and not mailed:
+                            mailed = True
+                            try:
+                                sys.path.insert(0, str(WORKER.parents[1] / "pipeline"))
+                                from notify import send
+                                send("받기 일꾼이 거듭 멈춤", f"켜진 지 15분 안에 {quick}번 멈춤(마지막 코드 {proc.returncode}). "
+                                     "자료 받기가 돌지 않고 있음 — 서버 로그 확인.")
+                            except Exception as e:
+                                print("[update] 메일 실패", repr(e), flush=True)
+                        if quick >= 3:
+                            time.sleep(600)
                 if keep:
                     proc = subprocess.Popen([sys.executable, str(WORKER)], cwd=WORKER.parents[1])
+                    started = time.time()
             m = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
             if m > seen:
                 seen = m
                 print("[update] 받기 끝 신호 → 목록 다시 계산", flush=True)
                 _after_update()
+            b = BUILD_BUSY.exists()
+            if b != busy:
+                busy = b
+                print(f"[update] service.db 만들기 {'시작' if b else '끝'}", flush=True)
+                if b:
+                    guard.mark_reload()                # 만드는 동안의 느린 요청을 가릴 수 있게
         except Exception as e:                         # 감시가 멈추면 목록이 다시 계산되지 않으니 계속 돈다
             print("[update] 받기 감시 오류", repr(e), flush=True)
         time.sleep(30 if (proc is not None and proc.poll() is None) else 60)

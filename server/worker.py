@@ -8,8 +8,10 @@ server_http.py가 켜질 때 이 파일을 따로 된 프로세스로 띄운다(
 - 받기가 끝나면(다른 쪽이 받는 중이면 그게 끝날 때까지 기다린 뒤) 신호 파일(SIGNAL)의 시각을 바꾼다
   → 답하는 프로세스가 보고 목록·장날을 다시 읽는다(0.7.4와 같은 일)
 - 마지막 백업이 6일 넘게 지났으면 nowcast.db 백업(네 판 보관)
-- 그다음(답하는 쪽 다시 계산과 안 겹치게 BUILD_DELAY 뒤) service.db 만들기 — 바뀐 게 있을 때만,
-  따로 된 프로세스로(끝나면 메모리를 돌려줌), 제한 시간을 넘기면 죽이고 운영 메일
+- 그다음(답하는 쪽 다시 계산과 안 겹치게 BUILD_DELAY 뒤) service.db 만들기 — 받기와 따로 된 고리에서,
+  마트가 기대는 자료나 코드가 바뀌었을 때만, 따로 된 프로세스로(끝나면 메모리를 돌려줌),
+  제한 시간을 넘기면 죽이고 운영 메일
+- 다른 쪽이 받는 중이라 받기가 건너뛰어지면(코드 5) 끝나길 기다렸다 한 번 더 받음
 """
 import datetime as dt
 import fcntl
@@ -42,6 +44,8 @@ BACKUP_KEEP = 4
 BACKUP_EVERY_DAYS = 6
 BACKUP_STATUS = DATA / "backup_status.json"
 LOCKED_EXIT = 3
+SKIPPED = 5                                         # pipeline/update.py: 다른 쪽이 받는 중이라 건너뜀
+BUILD_BUSY = Path("/tmp/nowcast_build_busy")        # 만드는 동안만 있음(답하는 쪽이 로그·느린 요청 표시에 씀)
 
 
 def log(*a):
@@ -72,10 +76,30 @@ def _run(args, timeout=None):
         return "제한 시간 넘김"
 
 
+def _owner_dead():
+    """'받는 중' 표시의 주인이 이 컨테이너의 죽은 프로세스면 True(다른 컨테이너 것은 모름 → False)."""
+    try:
+        node, pid = servicedb.RUNNING.read_text().split()[:2]
+        if node != os.uname().nodename:
+            return False
+        os.kill(int(pid), 0)
+        return False
+    except ProcessLookupError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def _wait_not_running(limit=4 * 3600):
-    """다른 쪽(옛 컨테이너·떨어져 나간 받기)이 받는 중이면 끝날 때까지 기다림."""
+    """다른 쪽(옛 컨테이너·떨어져 나간 받기)이 받는 중이면 끝날 때까지 기다림. 주인이 죽은 표시면 치움."""
     end = time.time() + limit
     while servicedb.RUNNING.exists() and time.time() < end:
+        if _owner_dead():
+            text = servicedb.RUNNING.read_text()
+            log("주인이 죽은 '받는 중' 표시 치움", text.strip())
+            if servicedb.RUNNING.read_text() == text:
+                servicedb.RUNNING.unlink(missing_ok=True)
+            break
         time.sleep(30)
 
 
@@ -118,36 +142,62 @@ def backup():
     finally:
         servicedb._clean(tmp)
         part.unlink(missing_ok=True)
-    BACKUP_STATUS.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        BACKUP_STATUS.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError as e:
+        log("백업 상태 쓰기 실패", repr(e))
     log("백업", st.get("결과"), st.get("오류", ""))
 
 
-def after_update():
+BUILD_WANTED = None   # threading.Event — main에서 만듦
+
+
+def build_loop():
+    """받기 고리와 따로: 받기가 만들기를 기다리지 않게(만들기가 길어도 다음 날 받기 시각이 밀리지 않음)."""
+    while True:
+        BUILD_WANTED.wait()
+        BUILD_WANTED.clear()
+        try:
+            time.sleep(BUILD_DELAY)
+            log("service.db 만들기 시작")
+            BUILD_BUSY.write_text(str(time.time()))
+            try:
+                b = _run([str(SERVICEDB), "build", "--if-needed"], timeout=servicedb.BUILD_TIMEOUT)
+            finally:
+                BUILD_BUSY.unlink(missing_ok=True)
+            log(f"service.db 만들기 끝 (코드 {b})")
+            if b not in (0, 1, 2, 4):                   # 1·2는 servicedb가 직접 메일, 4는 다른 만들기가 도는 중
+                mail("service.db 만들기 멈춤", f"코드 {b} — 제한 시간({servicedb.BUILD_TIMEOUT}초)을 넘겼거나 죽음. "
+                     "서비스는 그대로(0.7.5는 service.db를 읽지 않음).")
+        except Exception as e:
+            log("만들기 고리 오류", repr(e))
+
+
+def run_update():
+    code = _run([str(UPDATE)])
+    log(f"받기 끝 (코드 {code})")
+    if code == SKIPPED:                                 # 다른 쪽이 받는 중이었음 → 끝나길 기다렸다 한 번 더
+        _wait_not_running()
+        code = _run([str(UPDATE)])
+        log(f"다시 받기 끝 (코드 {code})")
     _wait_not_running()
     SIGNAL.touch()                                      # 답하는 프로세스가 목록·장날을 다시 읽음
     age = _last_backup_age_days()
     if age is None or age > BACKUP_EVERY_DAYS:
         backup()
-    time.sleep(BUILD_DELAY)
-    log("service.db 만들기 시작")
-    b = _run([str(SERVICEDB), "build", "--if-needed"], timeout=servicedb.BUILD_TIMEOUT)
-    log(f"service.db 만들기 끝 (코드 {b})")
-    if b not in (0, 1, 2):                              # 1·2는 servicedb가 직접 메일을 보냄
-        mail("service.db 만들기 멈춤", f"코드 {b} — 제한 시간({servicedb.BUILD_TIMEOUT}초)을 넘겼거나 죽음. "
-             "서비스는 그대로(0.7.5는 service.db를 읽지 않음).")
+    BUILD_WANTED.set()
 
 
 def update_loop():
     time.sleep(FIRST_WAIT)
     while True:
+        next_t = time.time() + _seconds_to_next_run(UPDATE_HOUR)   # 일을 하기 전에 다음 시각을 정함
         try:
             log("받기 시작")
-            code = _run([str(UPDATE)])
-            log(f"받기 끝 (코드 {code})")
-            after_update()
+            run_update()
         except Exception as e:                          # 한 번 실패해도 다음 날 받기는 돌게
             log("받기 고리 오류", repr(e))
-        time.sleep(_seconds_to_next_run(UPDATE_HOUR))
+        time.sleep(max(0, next_t - time.time()))
 
 
 def late_loop():
@@ -169,7 +219,10 @@ def main():
         log("다른 받기 일꾼이 돌고 있어 끝냄")
         sys.exit(LOCKED_EXIT)
     import threading
+    global BUILD_WANTED
+    BUILD_WANTED = threading.Event()
     threading.Thread(target=late_loop, daemon=True).start()
+    threading.Thread(target=build_loop, daemon=True).start()
     update_loop()
 
 
