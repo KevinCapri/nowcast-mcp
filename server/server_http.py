@@ -62,7 +62,9 @@ def _worker_loop():
 
     def _mail(subject, body):
         try:
-            sys.path.insert(0, str(WORKER.parents[1] / "pipeline"))
+            pp = str(WORKER.parents[1] / "pipeline")
+            if pp not in sys.path:
+                sys.path.append(pp)                    # 앞에 넣으면 같은 이름 모듈이 서비스 모듈을 가릴 수 있음
             from notify import send
             send(subject, body)
         except Exception as e:
@@ -78,7 +80,8 @@ def _worker_loop():
                         keep = False
                     else:
                         print(f"[update] 받기 일꾼 멈춤(코드 {proc.returncode}) → 다시 띄움", flush=True)
-                        quick = quick + 1 if time.time() - started < 900 else 0
+                        quick = quick + 1 if started and time.time() - started < 900 else 0
+                        started = 0.0                  # 같은 멈춤을 두 번 세지 않게
                         if quick >= 3 and not mailed:
                             mailed = True
                             _mail("받기 일꾼이 거듭 멈춤", f"켜진 지 15분 안에 {quick}번 멈춤(마지막 코드 {proc.returncode}). "

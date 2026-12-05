@@ -38,6 +38,12 @@ LOCK = SRC.parent / "update.lock"     # 받기(pipeline/update.py)와 같은 잠
 RUNNING = SRC.parent / "update.running"   # 받기의 '받는 중' 표시(컨테이너 사이에도 먹는 O_EXCL 파일)
 BUILD_TIMEOUT = int(os.environ.get("SERVICE_BUILD_TIMEOUT", 3 * 3600))
 STALE = 1800                          # pipeline/update.py STALE과 같게
+STALE_OLD = 3 * 3600                  # 'hb' 표지가 없는 옛 모양 표시
+
+
+def stale_after(text):
+    """박동 표지(hb)가 있는 표시는 30분, 없는 옛 모양(0.7.4 서버)은 3시간 넘게 시각이 안 바뀌면 죽은 것으로 봄."""
+    return STALE if text.rstrip().endswith("hb") else STALE_OLD
 
 
 def _avail_mb():
@@ -79,7 +85,7 @@ class quiet_data:
         while True:
             try:
                 fd = os.open(RUNNING, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                self.mine = f"{os.uname().nodename} {os.getpid()} 읽기 {time.time()}\n"
+                self.mine = f"{os.uname().nodename} {os.getpid()} 읽기 {time.time()} hb\n"
                 try:
                     os.write(fd, self.mine.encode())
                 finally:
@@ -90,9 +96,9 @@ class quiet_data:
                 break
             except FileExistsError:
                 try:
-                    if time.time() - RUNNING.stat().st_mtime > STALE:     # update.py와 같은 기준(받는 동안 5분마다 시각을 새로 함)
-                        old = RUNNING.read_text()
-                        if time.time() - RUNNING.stat().st_mtime > STALE and RUNNING.read_text() == old:
+                    old = RUNNING.read_text()
+                    if time.time() - RUNNING.stat().st_mtime > stale_after(old):   # update.py와 같은 기준
+                        if time.time() - RUNNING.stat().st_mtime > stale_after(old) and RUNNING.read_text() == old:
                             RUNNING.unlink(missing_ok=True)
                         continue
                 except FileNotFoundError:
@@ -205,9 +211,15 @@ def _summary_update(**kv):
     except Exception:
         d = {}
     d.update(kv)
-    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
-    SUMMARY.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    _write_summary(d)
     return d
+
+
+def _write_summary(d):
+    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SUMMARY.with_suffix(".json.part")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, SUMMARY)
 
 
 # ── 오늘 날짜 부름 세기 ─────────────────────────────────────────
@@ -312,10 +324,8 @@ def build():
     except Exception:
         prev = {}
     prev_counts = (prev.get("줄 수") or {}) if prev.get("끼움") else (prev.get("직전 끼운 줄 수") or {})
-    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
-    SUMMARY.write_text(json.dumps({"만들기 시작(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
-                                   "만드는 중": True, "끼움": None, "직전 끼움": prev.get("끼움"),
-                                   "직전 끼운 줄 수": prev_counts}, ensure_ascii=False, indent=1), encoding="utf-8")
+    _write_summary({"만들기 시작(UTC)": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds"),
+                    "만드는 중": True, "끼움": None, "직전 끼움": prev.get("끼움"), "직전 끼운 줄 수": prev_counts})
 
     def step(name, t0, rows=None, extra=None):
         s = {"단계": name, "초": round(time.time() - t0, 1), "최대 메모리 MB": _peak_mb(), "남은 메모리 MB": _avail_mb()}
@@ -327,7 +337,12 @@ def build():
         print(f"[servicedb] {name} {s}", flush=True)
 
     t = time.time()
-    _copy(new)
+    try:
+        _copy(new)
+    except RuntimeError as e:                  # 받기가 길게 이어짐 → 실패가 아니라 다음 신호 뒤 다시
+        _summary_update(**{"만드는 중": False, "끼움": False, "문제": [f"받기에 자리 내줌: {e}"]})
+        print("[servicedb] 받기에 자리 내줌", e, flush=True)
+        sys.exit(4)
     data_fp = data_fingerprint(new)           # 복사본에서(받기와 같은 시점, 잠금 문제 없음)
     step("복사", t, extra={"MB": round(new.stat().st_size / 1048576, 1)})
 
@@ -633,7 +648,7 @@ def build():
     else:
         info["끼움"] = False
         _clean(new)
-    SUMMARY.write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+    _write_summary(info)
     print(f"[servicedb] 끝 {'끼움' if ok else '안 끼움'} 전체 {info['전체 초']}초 최대 {info['최대 메모리 MB']}MB", flush=True)
     if not ok:
         sys.path.insert(0, str(ROOT / "pipeline"))

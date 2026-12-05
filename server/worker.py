@@ -100,7 +100,7 @@ def _wait_not_running(limit=4 * 3600):
             age = time.time() - servicedb.RUNNING.stat().st_mtime
         except OSError:
             continue
-        if _owner_dead() or age > servicedb.STALE:
+        if _owner_dead() or age > servicedb.stale_after(text):
             log("죽은 '받는 중' 표시 치움", text.strip(), f"{int(age)}초")
             try:
                 if servicedb.RUNNING.read_text() == text:
@@ -161,6 +161,7 @@ def backup():
 
 BUILD_WANTED = None   # threading.Event — main에서 만듦
 BUILD_PROC = None     # 도는 만들기(받기가 시작되면 자리를 내주게)
+UPDATING = None       # threading.Event — 받는 동안 켜짐(그동안 만들기를 시작하지 않음)
 
 
 def build_loop():
@@ -171,10 +172,15 @@ def build_loop():
         BUILD_WANTED.wait()
         BUILD_WANTED.clear()
         try:
+            time.sleep(BUILD_DELAY)                     # 답하는 쪽 목록 다시 계산과 겹치지 않게(백업도 이 뒤)
+            if UPDATING.is_set():                       # 그사이 받기가 시작됨 → 받기 끝 신호가 다시 부름
+                log("받는 중이라 이번 백업·만들기는 건너뜀")
+                continue
             age = _last_backup_age_days()
             if age is None or age > BACKUP_EVERY_DAYS:
                 backup()
-            time.sleep(BUILD_DELAY)
+            if UPDATING.is_set():
+                continue
             log("service.db 만들기 시작")
             BUILD_BUSY.write_text(str(time.time()))
             env = dict(os.environ, NOWCAST_ANSWER_PID=str(os.getppid()))
@@ -206,6 +212,15 @@ def _yield_build():
 
 
 def run_update():
+    UPDATING.set()
+    try:
+        _run_update()
+    finally:
+        UPDATING.clear()
+    BUILD_WANTED.set()
+
+
+def _run_update():
     _yield_build()                                      # 받기·답하는 쪽 다시 계산과 만들기가 겹치지 않게
     code = _run([str(UPDATE)])
     log(f"받기 끝 (코드 {code})")
@@ -215,7 +230,6 @@ def run_update():
         log(f"다시 받기 끝 (코드 {code})")
     _wait_not_running()
     SIGNAL.touch()                                      # 답하는 프로세스가 목록·장날을 다시 읽음
-    BUILD_WANTED.set()
 
 
 def update_loop():
@@ -253,8 +267,9 @@ def main():
         log("다른 받기 일꾼이 돌고 있어 끝냄")
         sys.exit(LOCKED_EXIT)
     import threading
-    global BUILD_WANTED
+    global BUILD_WANTED, UPDATING
     BUILD_WANTED = threading.Event()
+    UPDATING = threading.Event()
     threading.Thread(target=late_loop, daemon=True).start()
     threading.Thread(target=build_loop, daemon=True).start()
     update_loop()

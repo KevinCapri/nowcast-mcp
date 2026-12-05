@@ -227,7 +227,12 @@ def manual_alert(st):
 
 
 RUNNING = DATA / "update.running"
-MINE = f"{os.uname().nodename} {os.getpid()} {dt.datetime.now(KST).isoformat(timespec='seconds')}\n"
+MINE = f"{os.uname().nodename} {os.getpid()} {dt.datetime.now(KST).isoformat(timespec='seconds')} hb\n"   # hb: 5분마다 시각을 새로 하는 표시
+STALE_OLD = 3 * 3600  # 'hb'가 없는 옛 모양 표시(0.7.4 이전 서버)는 옛 기준으로만 죽음 판정
+
+
+def stale_after(text):
+    return STALE if text.rstrip().endswith("hb") else STALE_OLD
 SKIPPED = 5          # 다른 쪽이 받는 중이라 건너뜀(0.7.5: 받기 일꾼이 끝나기를 기다렸다 다시 부름)
 STALE = 1800         # 이보다 오래 시각이 안 바뀐 '받는 중' 표시는 죽은 것으로 보고 치움(받는 동안 5분마다 시각을 새로 함)
 
@@ -252,12 +257,16 @@ def acquire():
                 age = dt.datetime.now().timestamp() - RUNNING.stat().st_mtime
             except FileNotFoundError:
                 continue
-            if age < STALE:
+            try:
+                limit = stale_after(RUNNING.read_text())
+            except OSError:
+                limit = STALE_OLD
+            if age < limit:
                 return False
             print(f"오래된 '받는 중' 표시({int(age // 60)}분) 치움", flush=True)
             try:
                 old = RUNNING.read_text()
-                if time.time() - RUNNING.stat().st_mtime >= STALE and RUNNING.read_text() == old:
+                if time.time() - RUNNING.stat().st_mtime >= stale_after(old) and RUNNING.read_text() == old:
                     RUNNING.unlink(missing_ok=True)
             except OSError:
                 pass
