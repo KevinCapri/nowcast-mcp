@@ -25,6 +25,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import sqlite3
@@ -66,7 +67,7 @@ UPDATE_HOUR = int(os.environ.get("UPDATE_HOUR", 5))
 NIGHT_HOURS = range(UPDATE_HOUR, UPDATE_HOUR + 4)
 
 # 오전 WEATHER_HOUR시(한국 시간) 뒤에만 돌 단계(11-25 확정). 기상청 일자료는 전날 값이 오전에 채워져서
-# 새벽 5시 정기 받기에서는 건너뛰고, 서버가 매일 WEATHER_HOUR시에 이 단계만 따로 돌린다(server_http._late_loop).
+# 새벽 5시 정기 받기에서는 건너뛰고, 서버가 매일 WEATHER_HOUR시에 이 단계만 따로 돌린다(server/worker.py late_loop).
 # 배포로 다시 켜질 때 도는 받기에서도 그 시각 전이면 건너뜀.
 LATE_ONLY = {"weather"}
 WEATHER_HOUR = int(os.environ.get("WEATHER_HOUR", 11))
@@ -226,7 +227,14 @@ def manual_alert(st):
 
 
 RUNNING = DATA / "update.running"
-STALE = 3 * 3600     # 이보다 오래된 '받는 중' 표시는 죽은 것으로 보고 치움(가장 긴 단계 KOPIS 2시간)
+MINE = f"{os.uname().nodename} {os.getpid()} {dt.datetime.now(KST).isoformat(timespec='seconds')} hb\n"   # hb: 5분마다 시각을 새로 하는 표시
+STALE_OLD = 3 * 3600  # 'hb'가 없는 옛 모양 표시(0.7.4 이전 서버)는 옛 기준으로만 죽음 판정
+
+
+def stale_after(text):
+    return STALE if text.rstrip().endswith("hb") else STALE_OLD
+SKIPPED = 5          # 다른 쪽이 받는 중이라 건너뜀(0.7.5: 받기 일꾼이 끝나기를 기다렸다 다시 부름)
+STALE = 1800         # 이보다 오래 시각이 안 바뀐 '받는 중' 표시는 죽은 것으로 보고 치움(받는 동안 5분마다 시각을 새로 함)
 
 
 def acquire():
@@ -236,7 +244,12 @@ def acquire():
     for _ in range(2):
         try:
             fd = os.open(RUNNING, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, f"{os.uname().nodename} {os.getpid()} {now().isoformat(timespec='seconds')}\n".encode())
+            try:
+                os.write(fd, MINE.encode())
+            except OSError:
+                os.close(fd)
+                RUNNING.unlink(missing_ok=True)
+                raise
             os.close(fd)
             return True
         except FileExistsError:
@@ -244,10 +257,19 @@ def acquire():
                 age = dt.datetime.now().timestamp() - RUNNING.stat().st_mtime
             except FileNotFoundError:
                 continue
-            if age < STALE:
+            try:
+                limit = stale_after(RUNNING.read_text())
+            except OSError:
+                limit = STALE_OLD
+            if age < limit:
                 return False
             print(f"오래된 '받는 중' 표시({int(age // 60)}분) 치움", flush=True)
-            RUNNING.unlink(missing_ok=True)
+            try:
+                old = RUNNING.read_text()
+                if time.time() - RUNNING.stat().st_mtime >= stale_after(old) and RUNNING.read_text() == old:
+                    RUNNING.unlink(missing_ok=True)
+            except OSError:
+                pass
     return False
 
 
@@ -259,11 +281,36 @@ def main():
         except Exception:
             who = "?"
         print(f"다른 서버·갱신이 받는 중({who}) → 건너뜀", flush=True)
-        return 0
+        return SKIPPED
+    import threading
+    stop = threading.Event()
+
+    def beat():                       # 5분마다 표시 시각을 새로 함(긴 단계 중에도 살아 있음을 알림)
+        while not stop.wait(300):
+            alive()
+    threading.Thread(target=beat, daemon=True).start()
     try:
         return _main()
     finally:
-        RUNNING.unlink(missing_ok=True)
+        stop.set()
+        release()
+
+
+def release():
+    """내가 만든 '받는 중' 표시일 때만 지움(다른 쪽이 막 만든 표시를 지우지 않게)."""
+    try:
+        if RUNNING.read_text() == MINE:
+            RUNNING.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def alive():
+    """단계마다 '받는 중' 표시의 시각을 새로 해 살아 있음을 알림(오래 걸리는 받기가 죽은 것으로 치워지지 않게)."""
+    try:
+        os.utime(RUNNING)
+    except OSError:
+        pass
 
 
 def _main():
@@ -273,7 +320,7 @@ def _main():
             fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print("다른 갱신이 돌고 있음 → 건너뜀")
-            return 0
+            return SKIPPED
         if LOG.exists() and LOG.stat().st_size > 5_000_000:      # 로그가 너무 커지면 하나만 남기고 새로
             LOG.replace(LOG.with_suffix(".log.1"))
         st, failed, ran_ok = load_status(), [], []
@@ -283,6 +330,7 @@ def _main():
             return 0
         with open(LOG, "a") as log:
             for name, cmd, days, timeout in STEPS:
+                alive()
                 if args and name not in args:
                     continue
                 if name in PAUSED:
