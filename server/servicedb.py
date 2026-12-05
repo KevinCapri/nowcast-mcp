@@ -156,7 +156,9 @@ def build():
     import web
     _watch_today()
     db = S.db
-    con = sqlite3.connect(new)
+    con = sqlite3.connect(new, timeout=120)
+    # 만드는 동안 쓰기(마트)와 읽기(계산)가 서로 막지 않게 WAL로, 다 만든 뒤 한 파일(DELETE)로 되돌림
+    con.execute("PRAGMA journal_mode=WAL")
 
     t = time.time()
     con.execute("CREATE INDEX IF NOT EXISTS svc_moves_week ON moves(week)")
@@ -361,6 +363,13 @@ def build():
     con.execute("ANALYZE")
     con.execute("PRAGMA optimize")
     con.commit()
+    try:                                   # 계산용 연결을 닫아야 한 파일로 되돌릴 수 있음
+        db._con().close()
+        db._local.con = None
+    except Exception:
+        pass
+    con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    con.execute("PRAGMA journal_mode=DELETE")
     con.close()
     step("ANALYZE", t, extra={"MB": round(new.stat().st_size / 1048576, 1)})
 
