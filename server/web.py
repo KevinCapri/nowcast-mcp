@@ -956,6 +956,15 @@ async def og_image(request: Request):
     return FileResponse(STATIC / "og.png", media_type="image/png", headers={"cache-control": "public, max-age=86400"})
 
 
+async def favicon(request: Request):
+    return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon", headers={"cache-control": "public, max-age=86400"})
+
+
+async def touch_icon(request: Request):
+    """홈 화면·빠른 다이얼 아이콘(iOS·Opera 태블릿 등은 /apple-touch-icon.png를 먼저 찾음, 2026-12-05)"""
+    return FileResponse(STATIC / "apple-touch-icon.png", media_type="image/png", headers={"cache-control": "public, max-age=86400"})
+
+
 async def api_perf(request):
     """속도 모니터링(2026-11-21): 느린 이용자 요청(slow)과 측정 요청(monitor) 기록, 최근 단계별 시간(recent).
     앱 설정 MONITOR_KEY가 있고 머리글 X-Monitor-Key가 같을 때만 답한다(아니면 없는 주소처럼 404).
@@ -980,6 +989,9 @@ app = Starlette(routes=[
     Route("/robots.txt", robots),
     Route("/sitemap.xml", sitemap),
     Route("/og.png", og_image),
+    Route("/favicon.ico", favicon),
+    Route("/apple-touch-icon.png", touch_icon),
+    Route("/apple-touch-icon-precomposed.png", touch_icon),
     Route("/admin", ADM.admin, methods=["GET", "POST"]),
     Route("/admin/trend-check", ADM.trend_check),
     Route("/admin/site-check", ADM.site_check),
@@ -999,4 +1011,4 @@ app = Starlette(routes=[
 
 
 def handles(path: str) -> bool:
-    return path in ("/", "/robots.txt", "/sitemap.xml", "/og.png", "/admin", "/admin/trend-check", "/admin/ktx-check", "/admin/site-check") or path.startswith("/api/")
+    return path in ("/", "/robots.txt", "/sitemap.xml", "/og.png", "/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/admin", "/admin/trend-check", "/admin/ktx-check", "/admin/site-check") or path.startswith("/api/")
