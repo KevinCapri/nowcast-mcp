@@ -66,7 +66,7 @@ UPDATE_HOUR = int(os.environ.get("UPDATE_HOUR", 5))
 NIGHT_HOURS = range(UPDATE_HOUR, UPDATE_HOUR + 4)
 
 # 오전 WEATHER_HOUR시(한국 시간) 뒤에만 돌 단계(11-25 확정). 기상청 일자료는 전날 값이 오전에 채워져서
-# 새벽 5시 정기 받기에서는 건너뛰고, 서버가 매일 WEATHER_HOUR시에 이 단계만 따로 돌린다(server_http._late_loop).
+# 새벽 5시 정기 받기에서는 건너뛰고, 서버가 매일 WEATHER_HOUR시에 이 단계만 따로 돌린다(server/worker.py late_loop).
 # 배포로 다시 켜질 때 도는 받기에서도 그 시각 전이면 건너뜀.
 LATE_ONLY = {"weather"}
 WEATHER_HOUR = int(os.environ.get("WEATHER_HOUR", 11))

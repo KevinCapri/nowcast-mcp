@@ -30,6 +30,7 @@ REQUEST_LOG = os.environ.get("REQUEST_LOG", "1") == "1"
 # (2026-11-14 세션 방식으로 바꿔도 커넥터 추가 실패가 같아서 원래대로 되돌림)
 STATELESS = os.environ.get("MCP_STATELESS", "1") == "1"
 # 자동 갱신: Azure에서는 기본으로 켬(AUTO_UPDATE=0이면 끔). 매일 UPDATE_HOUR시(한국 시간)에 pipeline/update.py 실행
+# — 0.7.5부터 받기 일꾼(server/worker.py)이 따로 된 프로세스로 함
 # Azure '항상 설정(Always On)'이 꺼져 있으면 요청이 없을 때 서버가 잠들어 갱신도 멈춘다
 AUTO_UPDATE = os.environ.get("AUTO_UPDATE", "1" if os.environ.get("WEBSITE_SITE_NAME") else "0") == "1"
 UPDATE_HOUR = int(os.environ.get("UPDATE_HOUR", 5))
@@ -46,29 +47,39 @@ def _seconds_to_next_run(hour=None):
     return (t - n).total_seconds()
 
 
-def _update_loop():
-    time.sleep(900)  # 켜진 직후 한 번(밀린 단계만 따라잡음). 배포 때 옛 서버가 완전히 내려간 뒤 돌게 15분 뒤(11-25 DB 손상)
+WORKER = Path(__file__).resolve().parent / "worker.py"
+SIGNAL = Path(os.environ.get("UPDATE_SIGNAL", "/tmp/nowcast_update_done"))
+
+
+def _after_update():
+    """받기가 끝난 뒤 답하는 프로세스가 할 일(전과 같음)."""
+    web.warm()                     # 새 자료로 지역·주차 목록 다시 만들기
+    try:
+        server.reload_markets()    # 새 장날 자료(markets 표)
+    except Exception as e:
+        print("[update] 장날 자료 다시 읽기 실패", repr(e), flush=True)
+    guard.mark_reload()            # 이 직후 느린 요청은 cold로 표시(속도 모니터링)
+
+
+def _worker_loop():
+    """0.7.5: 받기는 따로 된 일꾼(worker.py)이 한다. 일꾼을 띄우고, 받기가 끝났다는 신호를 보면 _after_update.
+    일꾼이 멈추면 1분 뒤 다시 띄운다."""
+    seen = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
+    proc = None
     while True:
-        print("[update] 시작", flush=True)
-        r = subprocess.run([sys.executable, str(UPDATE)], cwd=UPDATE.parents[1])
-        print(f"[update] 끝 (코드 {r.returncode})", flush=True)
-        web.warm()                     # 새 자료로 지역·주차 목록 다시 만들기
+        if proc is None or proc.poll() is not None:
+            if proc is not None:
+                print(f"[update] 받기 일꾼 멈춤(코드 {proc.returncode}) → 다시 띄움", flush=True)
+            proc = subprocess.Popen([sys.executable, str(WORKER)], cwd=WORKER.parents[1])
         try:
-            server.reload_markets()    # 새 장날 자료(markets 표)
-        except Exception as e:
-            print("[update] 장날 자료 다시 읽기 실패", repr(e), flush=True)
-        guard.mark_reload()            # 이 직후 느린 요청은 cold로 표시(속도 모니터링)
-        time.sleep(_seconds_to_next_run())
-
-
-def _late_loop():
-    """매일 WEATHER_HOUR시에 날씨 단계만 받는다(11-25). 기상청 일자료는 전날 값이 오전에 채워짐.
-    날씨 표는 요청마다 DB에서 읽으므로 web.warm()은 하지 않음(낮 시간 부담을 줄임)."""
-    while True:
-        time.sleep(_seconds_to_next_run(WEATHER_HOUR))
-        print("[update] 날씨 시작", flush=True)
-        r = subprocess.run([sys.executable, str(UPDATE), "weather"], cwd=UPDATE.parents[1])
-        print(f"[update] 날씨 끝 (코드 {r.returncode})", flush=True)
+            m = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
+        except OSError:
+            m = seen
+        if m > seen:
+            seen = m
+            print("[update] 받기 끝 신호 → 목록 다시 계산", flush=True)
+            _after_update()
+        time.sleep(30 if proc.poll() is None else 60)
 
 
 def _summary(body: bytes) -> str:
@@ -191,7 +202,6 @@ def build_app():
 
 if __name__ == "__main__":
     if AUTO_UPDATE:
-        threading.Thread(target=_update_loop, daemon=True).start()
-        threading.Thread(target=_late_loop, daemon=True).start()
+        threading.Thread(target=_worker_loop, daemon=True).start()
     web.warm()                         # 지역 목록을 첫 방문 전에 미리 만들어 둠(처음엔 40초 넘게 걸림)
     uvicorn.run(RequestLog(build_app()), host="0.0.0.0", port=PORT, log_level="info", lifespan="on")

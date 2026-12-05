@@ -1452,7 +1452,7 @@ MARKETS = _load_markets()
 
 
 def reload_markets():
-    """자동 갱신 뒤 새 장날 자료로 바꿔 끼움(server_http._update_loop)."""
+    """자동 갱신 뒤 새 장날 자료로 바꿔 끼움(server_http._after_update)."""
     global MARKETS
     MARKETS = _load_markets()
 
