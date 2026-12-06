@@ -21,6 +21,7 @@ from statistics import mean, median
 
 import analysis as A
 import feedback
+import kst
 import mart
 import safe
 
@@ -187,7 +188,7 @@ def _count_hint(use, me):
 
 def _next_round(past):
     """'다음 회차' 줄(오늘 날짜에 기댐 — 마트에 안 넣고 요청 때 붙임)."""
-    today = dt.date.today()
+    today = kst.today()
     nxt = [r for r in past if dt.date.fromisoformat(r["s"]) >= today]
     if nxt:
         return {"다음 회차(문체부 계획)": f"{nxt[0]['s']}–{nxt[0]['e']}"}

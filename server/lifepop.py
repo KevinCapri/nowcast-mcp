@@ -16,6 +16,7 @@ from statistics import mean
 
 import analysis as A
 import feedback
+import kst
 
 ERR_HALF = 0.053      # 전국 과거 오차 중앙값. 지역 자체 채점 건수가 모자랄 때만 씀
 MIN_BACKTEST = 6      # 지역별 범위를 쓰려면 되짚어 본 달이 이만큼 있어야 함
@@ -51,12 +52,12 @@ def release_info(ym, db=None):
     key = f"{y}Q{q}"
     plan = _planned(db, key)
     if plan:
-        done = plan <= dt.date.today().isoformat()
+        done = plan <= kst.today().isoformat()
         return {"분기": f"{y}년 {q}분기", "공표일": plan,
                 "근거": "실제 공표일(행정안전부·국가데이터처 보도)" if done else "국가데이터처 보도계획(바뀔 수 있음)"}
     if key in KNOWN_RELEASES:
         d = KNOWN_RELEASES[key]
-        done = d <= dt.date.today().isoformat()
+        done = d <= kst.today().isoformat()
         return {"분기": f"{y}년 {q}분기", "공표일": d,
                 "근거": "실제 공표일(행정안전부·국가데이터처 보도)" if done else "국가데이터처 공표 일정(바뀔 수 있음)"}
     if key in ROUGH_RELEASES:
