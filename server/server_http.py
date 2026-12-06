@@ -30,45 +30,83 @@ REQUEST_LOG = os.environ.get("REQUEST_LOG", "1") == "1"
 # (2026-11-14 세션 방식으로 바꿔도 커넥터 추가 실패가 같아서 원래대로 되돌림)
 STATELESS = os.environ.get("MCP_STATELESS", "1") == "1"
 # 자동 갱신: Azure에서는 기본으로 켬(AUTO_UPDATE=0이면 끔). 매일 UPDATE_HOUR시(한국 시간)에 pipeline/update.py 실행
+# — 0.7.5부터 받기 일꾼(server/worker.py)이 따로 된 프로세스로 함
 # Azure '항상 설정(Always On)'이 꺼져 있으면 요청이 없을 때 서버가 잠들어 갱신도 멈춘다
 AUTO_UPDATE = os.environ.get("AUTO_UPDATE", "1" if os.environ.get("WEBSITE_SITE_NAME") else "0") == "1"
-UPDATE_HOUR = int(os.environ.get("UPDATE_HOUR", 5))
-WEATHER_HOUR = int(os.environ.get("WEATHER_HOUR", 11))   # 날씨만 따로 받는 시각(pipeline/update.py LATE_ONLY와 같게)
 KST = dt.timezone(dt.timedelta(hours=9))
-UPDATE = Path(__file__).resolve().parents[1] / "pipeline" / "update.py"
 
 
-def _seconds_to_next_run(hour=None):
-    n = dt.datetime.now(KST)
-    t = n.replace(hour=UPDATE_HOUR if hour is None else hour, minute=0, second=0, microsecond=0)
-    if t <= n:
-        t += dt.timedelta(days=1)
-    return (t - n).total_seconds()
+WORKER = Path(__file__).resolve().parent / "worker.py"
+SIGNAL = Path(os.environ.get("UPDATE_SIGNAL", "/tmp/nowcast_update_done"))
 
 
-def _update_loop():
-    time.sleep(900)  # 켜진 직후 한 번(밀린 단계만 따라잡음). 배포 때 옛 서버가 완전히 내려간 뒤 돌게 15분 뒤(11-25 DB 손상)
-    while True:
-        print("[update] 시작", flush=True)
-        r = subprocess.run([sys.executable, str(UPDATE)], cwd=UPDATE.parents[1])
-        print(f"[update] 끝 (코드 {r.returncode})", flush=True)
-        web.warm()                     # 새 자료로 지역·주차 목록 다시 만들기
+def _after_update():
+    """받기가 끝난 뒤 답하는 프로세스가 할 일(전과 같음)."""
+    web.warm()                     # 새 자료로 지역·주차 목록 다시 만들기
+    try:
+        server.reload_markets()    # 새 장날 자료(markets 표)
+    except Exception as e:
+        print("[update] 장날 자료 다시 읽기 실패", repr(e), flush=True)
+    guard.mark_reload()            # 이 직후 느린 요청은 cold로 표시(속도 모니터링)
+
+
+BUILD_BUSY = Path("/tmp/nowcast_build_busy")
+
+
+def _worker_loop():
+    """0.7.5: 받기는 따로 된 일꾼(worker.py)이 한다. 일꾼을 띄우고, 받기가 끝났다는 신호를 보면 _after_update.
+    일꾼이 멈추면 다시 띄운다 — 다른 일꾼이 이미 돌아 잠금 때문에 끝난 경우(코드 3)는 띄우지 않고,
+    15분 안에 죽기를 세 번 되풀이하면 운영 메일 한 번 + 다시 띄우는 간격을 10분으로."""
+    seen = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
+    proc, keep, started, quick, mailed, busy, hold = None, True, 0.0, 0, False, False, 0.0
+
+    def _mail(subject, body):
         try:
-            server.reload_markets()    # 새 장날 자료(markets 표)
+            pp = str(WORKER.parents[1] / "pipeline")
+            if pp not in sys.path:
+                sys.path.append(pp)                    # 앞에 넣으면 같은 이름 모듈이 서비스 모듈을 가릴 수 있음
+            from notify import send
+            send(subject, body)
         except Exception as e:
-            print("[update] 장날 자료 다시 읽기 실패", repr(e), flush=True)
-        guard.mark_reload()            # 이 직후 느린 요청은 cold로 표시(속도 모니터링)
-        time.sleep(_seconds_to_next_run())
-
-
-def _late_loop():
-    """매일 WEATHER_HOUR시에 날씨 단계만 받는다(11-25). 기상청 일자료는 전날 값이 오전에 채워짐.
-    날씨 표는 요청마다 DB에서 읽으므로 web.warm()은 하지 않음(낮 시간 부담을 줄임)."""
+            print("[update] 메일 실패", repr(e), flush=True)
     while True:
-        time.sleep(_seconds_to_next_run(WEATHER_HOUR))
-        print("[update] 날씨 시작", flush=True)
-        r = subprocess.run([sys.executable, str(UPDATE), "weather"], cwd=UPDATE.parents[1])
-        print(f"[update] 날씨 끝 (코드 {r.returncode})", flush=True)
+        try:
+            if keep and (proc is None or proc.poll() is not None) and time.time() >= hold:
+                if proc is not None:
+                    if proc.returncode == 3:           # worker.LOCKED_EXIT
+                        print("[update] 다른 받기 일꾼이 돌고 있음 → 이 프로세스는 띄우지 않음", flush=True)
+                        _mail("받기 일꾼을 띄우지 않음", "같은 컨테이너에 다른 받기 일꾼이 돌고 있어 이 서버 프로세스는 받기 일꾼을 띄우지 않음. "
+                              "보통은 생기지 않는 일 — 서버 로그 확인.")
+                        keep = False
+                    else:
+                        print(f"[update] 받기 일꾼 멈춤(코드 {proc.returncode}) → 다시 띄움", flush=True)
+                        quick = quick + 1 if started and time.time() - started < 900 else 0
+                        started = 0.0                  # 같은 멈춤을 두 번 세지 않게
+                        if quick >= 3 and not mailed:
+                            mailed = True
+                            _mail("받기 일꾼이 거듭 멈춤", f"켜진 지 15분 안에 {quick}번 멈춤(마지막 코드 {proc.returncode}). "
+                                  "자료 받기가 돌지 않고 있음 — 서버 로그 확인.")
+                        if quick >= 3:
+                            hold = time.time() + 600       # 10분 뒤에 다시(감시는 계속 돎)
+                if keep and time.time() >= hold:
+                    proc = subprocess.Popen([sys.executable, str(WORKER)], cwd=WORKER.parents[1])
+                    started = time.time()
+            if proc is not None and proc.poll() is None and time.time() - started > 900:
+                mailed, quick = False, 0                   # 15분 넘게 살면 회복으로 봄
+            m = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
+            if m > seen:
+                seen = m
+                print("[update] 받기 끝 신호 → 목록 다시 계산", flush=True)
+                _after_update()
+            b = BUILD_BUSY.exists()
+            if b != busy:
+                busy = b
+                print(f"[update] service.db 만들기 {'시작' if b else '끝'}", flush=True)
+                if b:
+                    guard.mark_reload()                # 만드는 동안의 느린 요청을 가릴 수 있게
+        except Exception as e:                         # 감시가 멈추면 목록이 다시 계산되지 않으니 계속 돈다
+            print("[update] 받기 감시 오류", repr(e), flush=True)
+        time.sleep(30 if (proc is not None and proc.poll() is None) else 60)
 
 
 def _summary(body: bytes) -> str:
@@ -191,7 +229,6 @@ def build_app():
 
 if __name__ == "__main__":
     if AUTO_UPDATE:
-        threading.Thread(target=_update_loop, daemon=True).start()
-        threading.Thread(target=_late_loop, daemon=True).start()
+        threading.Thread(target=_worker_loop, daemon=True).start()
     web.warm()                         # 지역 목록을 첫 방문 전에 미리 만들어 둠(처음엔 40초 넘게 걸림)
     uvicorn.run(RequestLog(build_app()), host="0.0.0.0", port=PORT, log_level="info", lifespan="on")

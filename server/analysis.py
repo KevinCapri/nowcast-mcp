@@ -671,7 +671,7 @@ def latest_week(db):
 
 def current_name(db, sido, sigungu):
     """지금 쓰는 시도·시군구 이름(시도 이름이 바뀐 곳은 가장 최근 이름). 보여 주기에만 쓰고 계산은 canon으로 한다.
-    region_peers.csv는 개편 전 이름이라 '비교한 지역'에 옛 시도 이름이 나오던 것을 고침(전국순위_기간확장_작업.md 5번)."""
+    region_peers.csv는 개편 전 이름이라 '비교한 지역'에 옛 시도 이름이 나오던 것을 고침."""
     key = latest_week(db)
     if _names["key"] != key:
         _names.update(key=key, map={canon(a, b): (a, b) for a, b in all_regions(db)})
