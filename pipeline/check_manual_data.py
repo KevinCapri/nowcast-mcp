@@ -18,6 +18,7 @@ S = Path(__file__).resolve().parent.parent / "server"
 sys.path.insert(0, str(S))
 from baseball import STADIUM  # noqa: E402
 from analysis import variants  # noqa: E402
+import festival_data  # noqa: E402
 
 # KBO 일자별 관중 현황 페이지의 해마다 정규시즌 (경기 수, 관중 합계)
 KBO_TOTAL = {2021: (720, 1228489), 2022: (720, 6076074), 2023: (720, 8100326),
@@ -157,6 +158,18 @@ def commute():
     return []      # 옛 이름(개편 전 인천 중구 등)도 지난 주 계산에 쓰여 지역 검사는 하지 않음
 
 
+def festival_fix():
+    """festival_fix.csv: 줄마다 계획표에 맞게 들어가는지(festival_data.build와 같은 규칙)."""
+    for i, r in enumerate(rows("festival_fix.csv"), 2):
+        if not r.get("src"):
+            err("festival_fix.csv", i, "출처(src) 없음")
+        if r.get("cancel") not in ("0", "1"):
+            err("festival_fix.csv", i, "cancel은 0 또는 1")
+    _, bad = festival_data.build(rows("festivals.csv"), rows("festival_fix.csv"))
+    for x, ex in bad:
+        errs.append(f"festival_fix.csv {x.get('fid')} {x.get('y')}: {ex}")
+
+
 def main():
     print("자료 파일 검사")
     regions("depop_regions.csv", depop())
@@ -167,6 +180,7 @@ def main():
     fe = ranges("festivals.csv", "s", "e", extra=lambda r: int(r["y"]))
     regions("events.csv", ev)
     regions("festivals.csv", fe)
+    festival_fix()
     regions("facilities.csv", facilities())
     if errs:
         print(f"잘못된 곳 {len(errs)}개:")

@@ -371,24 +371,24 @@ _FEST_WEEKS = None
 
 
 def fest_weeks(region):
-    """지역(canon) → 문체부 축제 계획 기간에 걸친 주차 번호들. festival.py와 서로 부르지 않도록 표를 직접 읽음."""
+    """지역(canon) → 축제 기간(문체부 계획, 확인한 회차는 실제)에 걸친 주차 번호들. festival.py와 서로 부르지 않도록 festival_data로 읽음."""
     global _FEST_WEEKS
     if _FEST_WEEKS is None:
         import datetime as dt
         _FEST_WEEKS = {}
         try:
-            with open(Path(__file__).with_name("festivals.csv"), encoding="utf-8") as f:
-                for r in csv.DictReader(f):
-                    try:
-                        d, e = dt.date.fromisoformat(r["s"]), dt.date.fromisoformat(r["e"])
-                    except (ValueError, TypeError, KeyError):
-                        continue
-                    ws = _FEST_WEEKS.setdefault(canon(r["sido"], r["sigungu"]), set())
-                    while d <= e:
-                        mon = d - dt.timedelta(days=d.weekday())
-                        k = mon + dt.timedelta(days=2 if (mon + dt.timedelta(days=2)).year == 2022 else 3)
-                        ws.add(k.year * 1000 + k.month * 10 + (k.day - 1) // 7 + 1)
-                        d += dt.timedelta(days=1)
+            import festival_data
+            for r in festival_data.rows():
+                try:
+                    d, e = dt.date.fromisoformat(r["s"]), dt.date.fromisoformat(r["e"])
+                except (ValueError, TypeError, KeyError):
+                    continue
+                ws = _FEST_WEEKS.setdefault(canon(r["sido"], r["sigungu"]), set())
+                while d <= e:
+                    mon = d - dt.timedelta(days=d.weekday())
+                    k = mon + dt.timedelta(days=2 if (mon + dt.timedelta(days=2)).year == 2022 else 3)
+                    ws.add(k.year * 1000 + k.month * 10 + (k.day - 1) // 7 + 1)
+                    d += dt.timedelta(days=1)
         except OSError:
             pass
     return _FEST_WEEKS.get(region, set())

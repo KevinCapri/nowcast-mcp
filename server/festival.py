@@ -2,6 +2,7 @@
 
 방법:
 - 축제 일정: 문체부 연도별 지역축제 개최 계획(2023–2026, 계획 일정)에서 같은 축제를 이어 붙인 표(festivals.csv)
+  + 출처로 실제 날짜를 확인한 회차는 고침(festival_fix.csv — festival_data.py)
 - 회차마다 '주된 주'(행사 일수·주말이 가장 많이 든 주)의 상승률
   · 평소 대비 = ln(그 주 관외 유입 / 직전 8주 중앙값)
   · 100km 밖 비교 지역 몫 보정 = 평소 대비 − 같은 주 100km 밖 비교 지역(far, 10곳)의 평소 대비 중앙값
@@ -21,26 +22,26 @@ from statistics import mean, median
 
 import analysis as A
 import feedback
+import festival_data
 import mart
 import safe
 
-CSV = Path(__file__).with_name("festivals.csv")
 BANDS = {"2–3.5배": ((-0.04, 0.05), (-0.12, 0.11)), "3.5배 초과": ((-0.08, 0.02), (-0.11, 0.05))}
 
 
 def _load():
     rows = []
-    with open(CSV, encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            try:
-                r["y"] = int(r["y"])
-                for k in ("s", "e"):
-                    if r.get(k):
-                        dt.date.fromisoformat(r[k])
-            except Exception as e:
-                safe.bad_row("festivals.csv", r, e)
-                continue
-            rows.append(r)
+    for r in festival_data.rows():
+        r = dict(r)
+        try:
+            r["y"] = int(r["y"])
+            for k in ("s", "e"):
+                if r.get(k):
+                    dt.date.fromisoformat(r[k])
+        except Exception as e:
+            safe.bad_row("festivals.csv", r, e)
+            continue
+        rows.append(r)
     return rows
 
 
@@ -67,18 +68,7 @@ def week_order(d):
 
 def main_week(s, e):
     """행사 일수가 가장 많이 든 주(같으면 주말이 많이 든 주)의 월요일."""
-    best, key = None, None
-    d = s
-    weeks = {}
-    while d <= e:
-        mon = d - dt.timedelta(days=d.weekday())
-        a, b = weeks.get(mon, (0, 0))
-        weeks[mon] = (a + 1, b + (d.weekday() >= 5))
-        d += dt.timedelta(days=1)
-    for mon, v in weeks.items():
-        if key is None or v > key:
-            best, key = mon, v
-    return best
+    return festival_data.main_week(s, e)
 
 
 def find(sido, sigungu, name=""):

@@ -28,6 +28,8 @@ jobs:
         run: pip install -r requirements.txt
       - name: 마트 읽기 창구 시험(0.7.6)
         run: python tests/test_mart.py
+      - name: 축제 실제 일정 고침(festival_fix.csv)
+        run: python tests/test_festival_fix.py
       - name: 날짜별 방문자 지역 코드 중복 시험
         run: python tests/test_datalab_codes.py
       - name: 응답 길이 제한 장치 시험
