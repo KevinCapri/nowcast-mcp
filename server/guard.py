@@ -124,6 +124,12 @@ def _con():
         con.execute("ALTER TABLE usage ADD COLUMN meta TEXT DEFAULT ''")
     if "cant" not in cols:           # 0.6.5 ④: '할 수 없음'으로 끝난 이유(feedback.cant)
         con.execute("ALTER TABLE usage ADD COLUMN cant TEXT DEFAULT ''")
+    if "auto" not in cols:           # 0.7.6: 자동 점검 표시(is_auto) — 이용 집계에서 뺌, 지난 기록도 한 번 표시
+        con.execute("ALTER TABLE usage ADD COLUMN auto INT DEFAULT 0")
+        for (t,) in con.execute("SELECT DISTINCT tool FROM usage").fetchall():
+            if is_auto(t or ""):
+                con.execute("UPDATE usage SET auto=1 WHERE tool=?", (t,))
+        con.commit()
     con.execute("CREATE TABLE IF NOT EXISTS slow(at TEXT, tool TEXT, args TEXT, ms INT, client TEXT, cold INT, "
                 "steps TEXT)")
     return con
@@ -208,6 +214,21 @@ def tool_calls(body: bytes):
     return out
 
 
+def is_auto(tool: str) -> int:
+    """자동 점검으로 보는 호출(0.7.6): 이름이 '__'로 시작하는 연결 검사(__verifymcp_auth_probe… 등)와
+    이 서비스에 없는 Tool 이름(아무 글자 시험). 사이트 조회(web:)는 아님. 같은 시각에 Tool 여럿을 부르는 것은
+    AI가 질문 하나에 여럿을 한꺼번에 부르는 평소 모습이기도 해서 여기서 가르지 않는다."""
+    if tool.startswith("web:"):
+        return 0
+    if tool.startswith("__"):
+        return 1
+    try:
+        from server import TOOLS
+    except Exception:
+        return 0
+    return int(tool not in TOOLS)
+
+
 def record(calls, ok, ms, client="", steps=None, session="", meta=""):
     if not calls:
         return
@@ -221,10 +242,10 @@ def record(calls, ok, ms, client="", steps=None, session="", meta=""):
                 con = _con()
                 now = dt.datetime.now(KST)
                 at = now.isoformat(timespec="seconds")
-                con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant) "
-                                "VALUES (?,?,?,?,?,?,?,?,?)",
+                con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant, auto) "
+                                "VALUES (?,?,?,?,?,?,?,?,?,?)",
                                 [(at, t, a, int(ok), int(ms),
-                                  client or ("사이트" if t.startswith("web:") else ""), session, meta, cant)
+                                  client or ("사이트" if t.startswith("web:") else ""), session, meta, cant, is_auto(t))
                                  for t, a in calls])
                 if slow:
                     con.executemany("INSERT INTO slow(at, tool, args, ms, client, cold, steps) VALUES (?,?,?,?,?,?,?)",
@@ -307,7 +328,7 @@ def usage_summary(since):
     측정 요청(client '측정')과 사이트 조회(web:)는 뺀다. 지역·입력값·의견은 담지 않는다(관리 화면에만)."""
     con = _con()
     try:
-        cond = "at>=? AND COALESCE(client,'')!=? AND tool NOT LIKE 'web:%'"
+        cond = "at>=? AND COALESCE(client,'')!=? AND tool NOT LIKE 'web:%' AND COALESCE(auto,0)=0"   # 0.7.6: 자동 점검 뺌
         tools = [dict(zip(("tool", "calls", "fail", "avg_ms"), r)) for r in con.execute(
             f"SELECT tool, COUNT(*), COUNT(*)-SUM(ok), CAST(AVG(ms) AS INT) FROM usage WHERE {cond} "
             "GROUP BY tool ORDER BY 2 DESC", (since, MONITOR_CLIENT))]
@@ -336,7 +357,11 @@ def usage_summary(since):
         daily = daily_usage(con.execute(f"SELECT at, COALESCE(NULLIF(client,''),'기록 전'), COALESCE(session,''), "
                                         f"COALESCE(args,'') FROM usage WHERE {cond} ORDER BY at",
                                         (since, MONITOR_CLIENT)).fetchall())
-        return {"since": since, "tools": tools, "clients": clients,
+        # 0.7.6: 뺀 자동 점검(날짜별·연결한 곳별 콜) — 브리핑 특이사항 '자동 점검 ○번'용
+        auto = [dict(zip(("date", "client", "calls"), r)) for r in con.execute(
+            "SELECT substr(at,1,10), COALESCE(NULLIF(client,''),'기록 전'), COUNT(*) FROM usage "
+            "WHERE at>=? AND COALESCE(auto,0)=1 GROUP BY 1, 2 ORDER BY 1", (since,))]
+        return {"since": since, "tools": tools, "clients": clients, "auto": auto,
                 "cant_since": since7, "cant": sorted(cant.values(), key=lambda x: -x["calls"]),
                 "last24": {"since": since24, "calls": c24, "sessions": s24},
                 "daily_rule": {"gap_min": SESSION_GAP_MIN, "switch_min": SESSION_SWITCH_MIN}, "daily": daily}
