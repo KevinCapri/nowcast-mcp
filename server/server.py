@@ -27,6 +27,7 @@ import tourism
 import daily
 import movement
 import designation
+import mart
 from pydantic import Field
 from mcp.types import ToolAnnotations
 
@@ -44,20 +45,32 @@ DB.parent.mkdir(parents=True, exist_ok=True)
 
 class _ThreadDB:
     """스레드마다 따로 연결을 쓰는 DB 창구.
+    0.7.6: pick을 주면 그것이 돌려주는 파일(service.db 로컬 복사본, 읽기 전용)을 먼저 쓰고, 파일이 바뀌면 연결을 새로 연다.
 
     도구는 여러 요청이 동시에 오면 스레드에서 함께 돈다. 연결 하나를 여러 스레드가 같이 쓰면
     sqlite가 'Recursive use of cursors' 등으로 실패해 도구가 'Error executing tool'만 낸다
     (2026-11-16, 동시 4건 요청에서 약 15% 실패 확인). 읽기만 하므로 스레드별 연결로 충분하다."""
 
-    def __init__(self, path):
+    def __init__(self, path, pick=None):
         self._path = path
+        self._pick = pick
         self._local = threading.local()
 
     def _con(self):
+        use = self._pick() if self._pick else None
         con = getattr(self._local, "con", None)
+        if con is not None and getattr(self._local, "use", None) != use:
+            try:
+                con.close()
+            except Exception:
+                pass
+            con = None
         if con is None:
-            con = sqlite3.connect(self._path, check_same_thread=False, timeout=30)
-            self._local.con = con
+            if use:
+                con = sqlite3.connect(f"file:{use[0]}?mode=ro", uri=True, check_same_thread=False, timeout=30)
+            else:
+                con = sqlite3.connect(self._path, check_same_thread=False, timeout=30)
+            self._local.con, self._local.use = con, use
         return con
 
     def execute(self, *args, **kwargs):
@@ -67,7 +80,14 @@ class _ThreadDB:
         return getattr(self._con(), name)
 
 
-db = _ThreadDB(DB)
+def _service():
+    """service.db를 쓸 수 있으면 (경로, 표지), 아니면 None(그때는 nowcast.db)."""
+    idt = mart.ident()
+    return (mart.LOCAL, idt) if idt is not None else None
+
+
+db = _ThreadDB(DB, pick=_service)     # 계산용: service.db(만든 때의 자료) — 없으면 nowcast.db
+live = _ThreadDB(DB)                  # 날씨·자료 현황처럼 만들기 사이에도 바뀌는 표: 늘 nowcast.db
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
@@ -284,7 +304,15 @@ def _official_pop(sido, sigungu, ym):
 
 
 def _profile(sido, sigungu):
-    """지역 성격: 타지역 통근 비율, 주민등록인구·등록외국인, 외부 유입 강도, 추세 해석 주의."""
+    """지역 성격: 타지역 통근 비율, 주민등록인구·등록외국인, 외부 유입 강도, 추세 해석 주의.
+    0.7.6: 마트(M9)에 있으면 그것을, 없으면 지금처럼 계산."""
+    m = mart.profile(sido, sigungu)
+    if m is not mart.MISS:
+        return m
+    return _profile_calc(sido, sigungu)
+
+
+def _profile_calc(sido, sigungu):
     out, warn = {}, None
     try:
         share = lifepop.commute_share(db, sido, sigungu)
@@ -795,7 +823,7 @@ def get_movement(
 def _arrived():
     """자료 이름 → 새 자료가 들어온 날(0.7.0 A3, pipeline/update.py source_arrived). 표가 아직 없으면 빈 dict."""
     try:
-        return {n: a for n, a in db.execute("SELECT name, arrived FROM source_arrived")}
+        return {n: a for n, a in live.execute("SELECT name, arrived FROM source_arrived")}
     except sqlite3.OperationalError:
         return {}
 
@@ -803,7 +831,7 @@ def _arrived():
 def _as_of():
     """결과에 붙일 자료 기준(나우캐스트 최신 주차·새 주차가 들어온 날). 0.7.0 A3: 받기 성공 시각이 아니라 최신 주차가 바뀐 날."""
     try:
-        r = db.execute("SELECT name, latest, fetched_ok FROM source_status WHERE name LIKE '나우캐스트%유입%'").fetchone()
+        r = live.execute("SELECT name, latest, fetched_ok FROM source_status WHERE name LIKE '나우캐스트%유입%'").fetchone()
         return {"자료 최신 주차": r[1], "새 주차가 들어온 날": _arrived().get(r[0]) or r[2]} if r else None
     except sqlite3.OperationalError:
         return None
@@ -952,7 +980,14 @@ def _label(wo):
 
 
 def _same_weeks(wo, years_back):
-    """해마다 견줄 주: 기본은 52주 전(월–일 같음), 설·추석 주는 그 해 설·추석 주끼리."""
+    """해마다 견줄 주: 기본은 52주 전(월–일 같음), 설·추석 주는 그 해 설·추석 주끼리. 0.7.6: 마트(M2) 먼저."""
+    m = mart.same_weeks(wo, years_back)
+    if m is not mart.MISS:
+        return m
+    return _same_weeks_calc(wo, years_back)
+
+
+def _same_weeks_calc(wo, years_back):
     mon = dt.date.fromisoformat(analysis.week_dates(wo)[:10])
     hol = analysis.holidays(db)
     h = hol.get(wo)
@@ -1067,7 +1102,14 @@ def _hol_day_set():
 
 def _same_time(sido, sigungu, wo, h, hd):
     """그 주에 있었던 일을 짧은 줄로(기간 결과의 지역별 주 목록용). 축제(문체부 계획)·대형 행사·프로야구·
-    대형 시설 개점·벚꽃/단풍·공휴일. 하나가 실패해도 그 항목만 빠진다."""
+    대형 시설 개점·벚꽃/단풍·공휴일. 하나가 실패해도 그 항목만 빠진다. 0.7.6: 마트(M2) 먼저."""
+    m = mart.same_time(sido, sigungu, wo)
+    if m is not mart.MISS:
+        return m
+    return _same_time_calc(sido, sigungu, wo, h, hd)
+
+
+def _same_time_calc(sido, sigungu, wo, h, hd):
     mon = analysis.monday(wo)
     end = mon + dt.timedelta(days=6)
     out = []
@@ -1725,7 +1767,7 @@ def get_data_status() -> dict:
     - 최신 시점: 자료가 담고 있는 가장 최근 시점(주차·날짜·월·반기·연). 새 자료가 들어온 날: 최신 시점이 실제로 바뀐 시각(한국 시간). 마지막으로 확인한 시각: 원천을 마지막으로 확인한 시각(새 자료가 없어도 바뀜).
     - 최근 받기 실패가 참이면 '최신이 아닐 수 있음'을 밝힌다. 인용할 때는 자료 시점과 새 자료가 들어온 날을 함께 밝힌다."""
     try:
-        rows = db.execute("SELECT name, unit, latest, fetched_ok, last_failed FROM source_status").fetchall()
+        rows = live.execute("SELECT name, unit, latest, fetched_ok, last_failed FROM source_status").fetchall()
     except sqlite3.OperationalError:
         rows = []
     arr = _arrived()

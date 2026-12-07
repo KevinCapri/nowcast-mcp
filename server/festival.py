@@ -21,6 +21,7 @@ from statistics import mean, median
 
 import analysis as A
 import feedback
+import mart
 import safe
 
 CSV = Path(__file__).with_name("festivals.csv")
@@ -137,7 +138,11 @@ def in_week(sido, sigungu, monday, holidays=()):
 
 def first_time(db, sido, sigungu):
     """지난 회차가 없는 축제: 비교 지역에서 열린 축제들의 '주된 주' 평소 대비 상승률 분포(낮은 신뢰도 참고 범위).
-    모의시험(한 지역): 112건, −4–+30%, 중앙값 +7%, 평소 등락 2배 초과 14%. 개별 축제 오차 약 20%."""
+    모의시험(한 지역): 112건, −4–+30%, 중앙값 +7%, 평소 등락 2배 초과 14%. 개별 축제 오차 약 20%.
+    0.7.6: 마트(M5)에 있으면 그것을."""
+    m = mart.first_time(sido, sigungu)
+    if m is not mart.MISS:
+        return m
     hol = A.holidays(db)
     vals, strong = [], 0
     for a, b in A.PEERS.get(A.canon(sido, sigungu), []):
@@ -180,6 +185,18 @@ def _count_hint(use, me):
                   "평소 대비에는 그 주 전국 공통 흐름이 섞여 100km 밖 비교 지역 몫을 뺀 예측보다 범위가 넓다."}
 
 
+def _next_round(past):
+    """'다음 회차' 줄(오늘 날짜에 기댐 — 마트에 안 넣고 요청 때 붙임)."""
+    today = dt.date.today()
+    nxt = [r for r in past if dt.date.fromisoformat(r["s"]) >= today]
+    if nxt:
+        return {"다음 회차(문체부 계획)": f"{nxt[0]['s']}–{nxt[0]['e']}"}
+    ls = dt.date.fromisoformat(past[-1]["s"])
+    return {"다음 회차": (f"다음 회차 일정은 아직 이 서비스에 없어요. 지난 회차({ls.year}년 {ls.month}월)를 바탕으로 한 참고 예측이에요. "
+                      "이용자가 올해 일정을 알려 주면 start_date·end_date에 넣어 다시 부를 것(이 문장을 먼저 전할 것). "
+                      "지난 회차에 실제로 몇 명이 왔는지 물은 것이면 이 결과가 아니라 get_datalab_daily로 그 날짜의 하루 방문자를 보여 줄 것.")}
+
+
 def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
     found = find(sido, sigungu, name)
     if not found:
@@ -211,6 +228,11 @@ def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
     if not name:
         return {"안내": "축제 이름을 함께 넣을 것.", "이 지역 축제": sorted({r["name"] for r in found})[:30]}
     past = sorted([r for r in found if r["fid"] == fids[0]], key=lambda r: r["y"])
+    if not start_date and not end_date:        # 0.7.6: 마트(M5) — 저장된 지역 글자와 같을 때만
+        for key in sorted({r["name"] for r in past if r["sido"] == sido and r["sigungu"] == sigungu}):
+            m = mart.festival(sido, sigungu, key)
+            if isinstance(m, dict) and "지난 회차" in m and m.get("축제") == past[-1]["name"]:
+                return {**_next_round(past), **m}
 
     hol, me, common, n_far = _comp_series(db, sido, sigungu)
     raw_plain = [x[3] for wo, x in me.items() if wo >= A.START and x[3] is not None and not hol.get(wo)]
@@ -244,15 +266,7 @@ def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
             "평소 등락(%)": A._pct(s), "평소 등락 읽는 법": A.DEUNGRAK_NOTE}
     # 0.7.0 C4: 다음 회차 일정이 목록에 없으면 첫 줄에 밝힘(11-27 TEST: '올 겨울'에 이미 지난 1월 회차를 잡고 숫자만 말함)
     if not start_date:
-        today = dt.date.today()
-        nxt = [r for r in past if dt.date.fromisoformat(r["s"]) >= today]
-        if nxt:
-            base = {"다음 회차(문체부 계획)": f"{nxt[0]['s']}–{nxt[0]['e']}", **base}
-        else:
-            ls = dt.date.fromisoformat(past[-1]["s"])
-            base = {"다음 회차": (f"다음 회차 일정은 아직 이 서비스에 없어요. 지난 회차({ls.year}년 {ls.month}월)를 바탕으로 한 참고 예측이에요. "
-                               "이용자가 올해 일정을 알려 주면 start_date·end_date에 넣어 다시 부를 것(이 문장을 먼저 전할 것). "
-                               "지난 회차에 실제로 몇 명이 왔는지 물은 것이면 이 결과가 아니라 get_datalab_daily로 그 날짜의 하루 방문자를 보여 줄 것."), **base}
+        base = {**_next_round(past), **base}
     far_names = [" ".join(A.current_name(db, a, b)) for a, b in FAR.get(A.canon(sido, sigungu), [])]
     if far_names:
         base["100km 밖 " + A.PEER_NAMES] = far_names

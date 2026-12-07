@@ -205,7 +205,8 @@ def _page(days):
     rc_html = ['<table class="list"><tr><th>처음 잡힌 날</th><th>지역</th><th>기간</th><th>방향</th><th>최대 차이</th></tr>']
     try:
         import web as _web
-        rc = _web._conn().execute("SELECT sido, sigungu, start, last, sign, peak, first_seen FROM raw_check "
+        import mart
+        rc = mart.live_for(_web._conn()).execute("SELECT sido, sigungu, start, last, sign, peak, first_seen FROM raw_check "
                                  "ORDER BY first_seen DESC LIMIT 30").fetchall()
     except Exception:
         rc = []

@@ -728,8 +728,39 @@ MIXED_NOTE = ["'사람이 몰렸다/빠졌다'고 말하지 말고 이 문장 �
               "어느 지역인지 물으면 analyze_region_week로 그 지역·그 주를 불러 '비교 지역(이용자가 물을 때만 말함)'과 '비교 지역 고른 기준'을 함께 보여 줄 것."]
 
 
+def _mart_rank(week_order):
+    """0.7.6: 마트(M1)의 지금 순번으로 rank_week와 같은 줄을 만든다. 마트에 그 주가 없으면 None."""
+    import mart
+    rows = mart.q("SELECT sido, sigungu, ratio, verdict, dev, final, s, method, v, base, com, hol_adj, start_note "
+                  "FROM m1_week WHERE wo=? AND rank_no IS NOT NULL ORDER BY rank_no", (week_order,))
+    if not rows:
+        return None
+    out = []
+    for sd, sg, ratio, verdict, dev, final, s, method, v, base, com, hol_adj, note in rows:
+        row = {"지역": f"{sd} {sg}", "배수": ratio, "판정": verdict,
+               "평소 유입 대비 증감률(%)": _pct(dev), "보정한 증감률(%)": _pct(final), "평소 등락(%)": _pct(s),
+               "판정에 쓴 방식": method, "그 주 하루 평균 유입 건수": round(v)}
+        row["평소 하루 평균 유입 건수"] = round(base)
+        row["평소 유입 대비 증감 건수"] = round(v - base)
+        if com is not None:
+            row["같은 주 비교 지역 증감률(%)"] = _pct(com)
+        if hol_adj is not None:
+            row["이 지역 공휴일 반응(%)"] = _pct(hol_adj)
+        row["_dev"], row["_com"], row["_hol"] = dev, com, hol_adj
+        row["_delta"] = v - base
+        row["_final"] = final
+        if note:
+            row["판정 시작"] = note
+        out.append(row)
+    return out
+
+
 def rank_week(db, week_order):
-    """한 주의 전국 시군구 판정을 평소 등락 배수 순으로(같은 주차는 서버가 켜져 있는 동안 한 번만 계산)."""
+    """한 주의 전국 시군구 판정을 평소 등락 배수 순으로(같은 주차는 서버가 켜져 있는 동안 한 번만 계산).
+    0.7.6: 마트(M1)에 그 주가 있으면 그것을(전국 계산을 요청 때 하지 않음), 없으면 지금처럼 계산."""
+    m = _mart_rank(week_order)
+    if m is not None:
+        return m
     key = (week_order, latest_week(db))
     if key in _rank_cache:
         return _rank_cache[key]
@@ -788,6 +819,9 @@ def period_table(db):
     """전국 시군구 → 판정할 수 있는 모든 주의 판정 요약. 자료 최신 주차가 바뀔 때만 다시 계산
     (전국 약 250곳 × 약 180주. 서버 시작·자동 갱신 뒤 web.refresh_lists가 미리 불러 둠).
     반환: {canon: {"sido", "sigungu", "weeks": [{wo, ratio, verdict, dev, final, s, method, v, hol, suspect}]}}"""
+    m = _mart_period()
+    if m is not None:
+        return m
     key = latest_week(db)
     if _period["key"] == key and _period["table"] is not None:
         return _period["table"]
@@ -812,6 +846,39 @@ def period_table(db):
                                   suspect=is_suspect(sd, sg, wo)))
             table[canon(sd, sg)] = dict(sido=sd, sigungu=sg, weeks=weeks)
         _period.update(key=key, table=table)
+        return table
+
+
+def _mart_period():
+    """0.7.6: 마트(M1)로 period_table과 같은 표를 만든다(파일이 바뀔 때만 다시). 마트를 못 쓰면 None."""
+    import json
+    import mart
+    idt = mart.ident()
+    if idt is None:
+        return None
+    hit = _period.get("mart")
+    if hit and hit[0] == idt:
+        return hit[1]
+    with _period_lock:
+        hit = _period.get("mart")
+        if hit and hit[0] == idt:
+            return hit[1]
+        rows = mart.q("SELECT sido, sigungu, wo, judged, ratio, verdict, dev, final, s, method, v, hol, com, hol_adj, suspect "
+                      "FROM m1_week ORDER BY rowid")
+        if not rows:
+            return None
+        table = {}
+        for sd, sg, wo, judged, ratio, verdict, dev, final, s, method, v, hol, com, hol_adj, sus in rows:
+            k = canon(sd, sg)
+            rec = table.get(k)
+            if rec is None:
+                rec = table[k] = dict(sido=sd, sigungu=sg, weeks=[])
+            if wo < START or not judged or ratio is None or verdict.startswith("판정 보류"):
+                continue
+            rec["weeks"].append(dict(wo=wo, ratio=ratio, verdict=verdict, dev=dev, final=final, s=s, method=method, v=v,
+                                     hol=None if hol is None else tuple(json.loads(hol)), com=com, hol_adj=hol_adj,
+                                     suspect=bool(sus)))
+        _period["mart"] = (idt, table)
         return table
 
 
