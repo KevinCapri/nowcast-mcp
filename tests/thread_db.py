@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 src = (Path(__file__).resolve().parents[1] / "server" / "server.py").read_text(encoding="utf-8")
-code = src[src.index("class _ThreadDB"):src.index("db = _ThreadDB(DB)")]
+code = src[src.index("class _ThreadDB"):src.index("def _service():")]
 ns = {"sqlite3": sqlite3, "threading": threading}
 exec(code, ns)
 
@@ -22,6 +22,14 @@ con.close()
 
 db = ns["_ThreadDB"](path)
 errors = []
+# 0.7.6: pick(service.db 쪽)도 같은 시험 — 읽기 전용 연결로 열리고, 고른 파일이 바뀌면 새 연결
+pick_db = ns["_ThreadDB"](Path("/nonexistent"), pick=lambda: (path, "v1"))
+assert pick_db.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 20000
+try:
+    pick_db.execute("INSERT INTO t VALUES(0, 0)")
+    errors.append("pick 연결이 읽기 전용이 아님")
+except sqlite3.OperationalError:
+    pass
 
 
 def work():
