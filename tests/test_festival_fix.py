@@ -56,7 +56,7 @@ def test_table_rule_matches_csv():
     plan = list(csv.DictReader(open(S / "festivals.csv", encoding="utf-8")))
     same = sum(FD.table_main_week(dt.date.fromisoformat(r["s"]), dt.date.fromisoformat(r["e"])).isoformat() == r["main_mon"]
                for r in plan)
-    assert same >= len(plan) - 6, (same, len(plan))
+    assert same == len(plan), (same, len(plan))
 
 
 def test_real_files_all_apply():
