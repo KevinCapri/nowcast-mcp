@@ -646,7 +646,7 @@ def build():
     info["만드는 중"] = False
     ok = not problems
     if ok:
-        # 보관본(/home/data)과 로컬 복사를 바꿔 끼움. 0.7.5는 서비스가 아직 읽지 않음
+        # 보관본(/home/data)과 로컬 복사를 바꿔 끼움 — 답하는 쪽은 다음 부름에서 새 파일을 씀(mart.py)
         tmp = KEEP.with_name(f"service.db.{os.uname().nodename}.{os.getpid()}.part")   # 두 컨테이너가 겹쳐도 섞이지 않게
         shutil.copyfile(new, tmp)
         os.replace(tmp, KEEP)

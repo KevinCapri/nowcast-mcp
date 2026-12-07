@@ -8,7 +8,7 @@
 
 쓰는 법:
   DATALAB_KEY=... python pipeline/load_datalab.py 2019-01 2026-10   # 기간(월) 지정
-  DATALAB_KEY=... python pipeline/load_datalab.py                   # 최근 3개월 다시 받기
+  DATALAB_KEY=... python pipeline/load_datalab.py                   # 최근 넉 달(이번 달 포함) 다시 받기
 """
 import datetime as dt
 import sys
