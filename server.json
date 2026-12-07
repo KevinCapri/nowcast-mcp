@@ -5,6 +5,15 @@
   "description": "Uses multiple data sources to analyze changes in regional inflows in Korea. Independent, not official.",
   "version": "0.7.6",
   "websiteUrl": "https://nowcast-mcp.azurewebsites.net/",
+  "icons": [
+    {
+      "src": "https://nowcast-mcp.azurewebsites.net/apple-touch-icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "180x180"
+      ]
+    }
+  ],
   "remotes": [
     {
       "type": "streamable-http",
