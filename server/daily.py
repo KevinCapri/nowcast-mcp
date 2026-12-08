@@ -21,6 +21,7 @@ from pathlib import Path
 from statistics import median
 
 import analysis
+import mart
 
 HERE = Path(__file__).resolve().parent
 WD = "월화수목금토일"
@@ -441,7 +442,11 @@ def _build_wobble(db):
 
 
 def wobble_table(db, wait=False):
-    """전국 시군구의 오르내림 %(하루 한 번, 뒤에서 계산). 아직 없으면 None을 돌려주고 계산을 시작함(이용자 응답을 늦추지 않게)."""
+    """전국 시군구의 오르내림 %(하루 한 번, 뒤에서 계산). 아직 없으면 None을 돌려주고 계산을 시작함(이용자 응답을 늦추지 않게).
+    0.7.6: 마트(M10)에 있으면 그것을."""
+    m = mart.wobble()
+    if m is not mart.MISS:
+        return m
     stale = time.time() - _WOBBLE["at"] > 86400
     if (stale or _WOBBLE["v"] is None) and not _WOBBLE["busy"]:
         _WOBBLE["busy"] = True
@@ -515,6 +520,7 @@ def sun_text(rate):
 
 def weather_days(db, stn, a, b):
     """날짜 → 날씨 한 줄. 모든 Tool의 날마다 날씨가 이 한 곳에서 만들어짐(일조를 넣을 때도 여기만 고침)."""
+    db = mart.live_for(db)                  # 0.7.6: 날씨는 늘 nowcast.db(11시 받기가 바로 보이게)
     sun = _has_cols(db, "weather_daily", ("ss_day", "ss_dur"))
     extra = ", ss_day, ss_dur" if sun else ""
     try:
@@ -543,6 +549,7 @@ def week_weather(db, stn, wos):
     """주차 번호 → 그 주 날씨 한 줄(관측소 값). 주 단위 날씨는 이 한 곳에서 만들어짐(일조율 평균 ss_rate 칸이 생기면 저절로 붙음)."""
     if not wos:
         return {}
+    db = mart.live_for(db)
     sun = _has_cols(db, "weather_week", ("ss_rate",))
     try:
         q = (f"SELECT week_order, ta_avg, ta_min, ta_max, rn_sum, rain_days, sd_max{', ss_rate' if sun else ''} FROM weather_week WHERE stn=? "

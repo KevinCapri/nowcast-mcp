@@ -63,9 +63,10 @@ def get_year(key, s, e):
             r.raise_for_status()
             return r.text
         except requests.RequestException as ex:
+            msg = str(ex).replace(key, "***")            # 오류 줄의 주소에 인증키가 찍히지 않게
             if i == 2:
-                raise
-            print(s, "~", e, "실패, 30초 뒤 다시:", ex, flush=True)
+                raise RuntimeError(f"날씨 받기 실패: {msg}") from None
+            print(s, "~", e, "실패, 30초 뒤 다시:", msg, flush=True)
             time.sleep(30)
 
 

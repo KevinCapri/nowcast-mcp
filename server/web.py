@@ -28,6 +28,7 @@ import feedback
 import festival as F
 import guard
 import lifepop
+import mart
 import perf as PF
 import baseball as BB
 import safe
@@ -232,8 +233,11 @@ def refresh_lists():
         return
     t_all = time.time()
     try:
-        _rlog("[web] 다시 계산 시작", flush=True)
-        _lists.update(regions=_regions(), weeks=_weeks(), at=time.time())
+        use_mart = mart.ident() is not None       # 0.7.6: 무거운 계산은 service.db 마트에서 꺼냄
+        _rlog(f"[web] 다시 계산 시작{'(마트)' if use_mart else ''}", flush=True)
+        regs, wks = (mart.site("regions"), mart.site("weeks")) if use_mart else (mart.MISS, mart.MISS)
+        _lists.update(regions=_regions() if regs is mart.MISS else regs,
+                      weeks=_weeks() if wks is mart.MISS else wks, at=time.time())
         _rlog("[web] 지역·주차 목록 준비", flush=True)
         t = time.time()
         n = A.load_all(_conn())
@@ -258,6 +262,11 @@ def refresh_lists():
             _rlog(f"[web] KOSIS 표·지역 연결표 {k}개 메모리에 올림 ({time.time() - t:.1f}초)", flush=True)
         except Exception as e:
             _rlog("[web] KOSIS 표 메모리 올리기 실패", repr(e), flush=True)
+        if use_mart:                          # 생활인구 공식·순위·기간 표·비교표는 마트(M11·M1·M10) — 요청 때 꺼냄
+            import daily
+            daily.clear()
+            A._rank_cache.clear()
+            return
         try:                                  # 0.6.5: 미공표 지역 생활인구 공식 미리 맞추기
             t = time.time()
             lifepop.warm_fits(_conn())
@@ -326,11 +335,11 @@ async def api_weeks(request: Request):
 
 async def api_status(request: Request):
     try:
-        rows = _conn().execute("SELECT name, unit, latest, fetched_ok, last_failed FROM source_status").fetchall()
+        rows = mart.live_for(_conn()).execute("SELECT name, unit, latest, fetched_ok, last_failed FROM source_status").fetchall()
     except Exception:
         rows = []
     try:   # 0.7.0 A3: 새 자료가 들어온 날
-        arr = dict(_conn().execute("SELECT name, arrived FROM source_arrived").fetchall())
+        arr = dict(mart.live_for(_conn()).execute("SELECT name, arrived FROM source_arrived").fetchall())
     except Exception:
         arr = {}
     return _json([{"자료": n, "단위": u, "최신": l, "들어온 날": arr.get(n) or f, "최근 실패": bool(x)} for n, u, l, f, x in rows])
@@ -445,7 +454,7 @@ def _events(sido, sigungu, P, wos):
             stn = r[1]
             q = (f"SELECT week_order, rn_sum, sd_max FROM weather_week WHERE stn=? AND week_order IN "
                  f"({','.join('?' * len(wos))})")
-            for wo, rn, sd_ in _conn().execute(q, (r[0], *wos)):
+            for wo, rn, sd_ in mart.live_for(_conn()).execute(q, (r[0], *wos)):
                 if sd_ is not None and sd_ >= 5:
                     ev[wo].append(f"눈 {sd_:g}cm")
                 if rn is not None and rn >= 80:
@@ -693,9 +702,9 @@ def view(sido, sigungu, start_wo, end_wo):
     if any(w["games"] for w in weeks):
         srcs.append(BB.SOURCE)
     try:
-        r = db.execute("SELECT name, latest, fetched_ok FROM source_status WHERE name LIKE '나우캐스트%유입%'").fetchone()
+        r = mart.live_for(db).execute("SELECT name, latest, fetched_ok FROM source_status WHERE name LIKE '나우캐스트%유입%'").fetchone()
         try:
-            arr = db.execute("SELECT arrived FROM source_arrived WHERE name=?", (r[0],)).fetchone() if r else None
+            arr = mart.live_for(db).execute("SELECT arrived FROM source_arrived WHERE name=?", (r[0],)).fetchone() if r else None
         except Exception:
             arr = None
         as_of = {"최신 주차": r[1], "새 주차가 들어온 날": (arr[0] if arr else None) or r[2]} if r else None
@@ -956,6 +965,15 @@ async def og_image(request: Request):
     return FileResponse(STATIC / "og.png", media_type="image/png", headers={"cache-control": "public, max-age=86400"})
 
 
+async def favicon(request: Request):
+    return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon", headers={"cache-control": "public, max-age=86400"})
+
+
+async def touch_icon(request: Request):
+    """홈 화면·빠른 다이얼 아이콘(iOS·Opera 태블릿 등은 /apple-touch-icon.png를 먼저 찾음, 2026-12-05)"""
+    return FileResponse(STATIC / "apple-touch-icon.png", media_type="image/png", headers={"cache-control": "public, max-age=86400"})
+
+
 async def api_perf(request):
     """속도 모니터링(2026-11-21): 느린 이용자 요청(slow)과 측정 요청(monitor) 기록, 최근 단계별 시간(recent).
     앱 설정 MONITOR_KEY가 있고 머리글 X-Monitor-Key가 같을 때만 답한다(아니면 없는 주소처럼 404).
@@ -980,6 +998,9 @@ app = Starlette(routes=[
     Route("/robots.txt", robots),
     Route("/sitemap.xml", sitemap),
     Route("/og.png", og_image),
+    Route("/favicon.ico", favicon),
+    Route("/apple-touch-icon.png", touch_icon),
+    Route("/apple-touch-icon-precomposed.png", touch_icon),
     Route("/admin", ADM.admin, methods=["GET", "POST"]),
     Route("/admin/trend-check", ADM.trend_check),
     Route("/admin/site-check", ADM.site_check),
@@ -999,4 +1020,4 @@ app = Starlette(routes=[
 
 
 def handles(path: str) -> bool:
-    return path in ("/", "/robots.txt", "/sitemap.xml", "/og.png", "/admin", "/admin/trend-check", "/admin/ktx-check", "/admin/site-check") or path.startswith("/api/")
+    return path in ("/", "/robots.txt", "/sitemap.xml", "/og.png", "/favicon.ico", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/admin", "/admin/trend-check", "/admin/ktx-check", "/admin/site-check") or path.startswith("/api/")

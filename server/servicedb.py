@@ -1,8 +1,7 @@
-"""service.db 만들기(0.7.5 그림자 단계).
+"""service.db 만들기(0.7.5 그림자 단계, 0.7.6부터 서비스가 읽음 — server/mart.py).
 
 nowcast.db(받기가 쓰는 원본)를 그대로 복사하고, 색인·지역 코드표·미리 계산한 결과 표(마트)를 더해
-한 파일로 만든다. 0.7.5에서는 서비스가 아직 이 파일을 읽지 않는다 — 만들기 시간·메모리를 앱 안에서 재고,
-마트 값이 지금 계산과 같은지 몰래 견주기만 한다(0.7.6에서 읽기를 이 파일로 옮김).
+한 파일로 만든다. 만드는 동안 마트 값이 지금 계산과 같은지 몰래 견준다.
 
 지킬 것
 - 결과는 지금 함수를 그대로 불러 값만 저장한다. 칸에 타입을 정하지 않고(값 그대로), 묶음 결과는 JSON 글자로.
@@ -348,6 +347,7 @@ def build():
 
     # 계산 코드는 복사본을 읽게(이 프로세스 안에서만)
     os.environ["NOWCAST_DB"] = str(new)
+    os.environ["SERVICE_READ"] = "0"            # 마트로 마트를 만들지 않게(계산은 늘 지금 함수로)
     sys.path.insert(0, str(HERE))
     import analysis as A
     import daily
@@ -388,7 +388,14 @@ def build():
     step("색인·지역 코드표", t, rows=len(codes))
 
     def code_of(sd, sg):
-        return codes.get((sd, sg))
+        """이름 그대로 없으면 같은 곳의 다른 표기(예: 축제 목록의 '광주' → 광주광역시·전남광주통합특별시)."""
+        c = codes.get((sd, sg))
+        if c is None:
+            for v in A.variants(sd, sg):
+                c = codes.get(v)
+                if c is not None:
+                    break
+        return c
 
     # M9 지역 성격
     _phase("M9")
@@ -639,8 +646,8 @@ def build():
     info["만드는 중"] = False
     ok = not problems
     if ok:
-        # 보관본(/home/data)과 로컬 복사를 바꿔 끼움. 0.7.5는 서비스가 아직 읽지 않음
-        tmp = KEEP.with_suffix(".db.part")
+        # 보관본(/home/data)과 로컬 복사를 바꿔 끼움 — 답하는 쪽은 다음 부름에서 새 파일을 씀(mart.py)
+        tmp = KEEP.with_name(f"service.db.{os.uname().nodename}.{os.getpid()}.part")   # 두 컨테이너가 겹쳐도 섞이지 않게
         shutil.copyfile(new, tmp)
         os.replace(tmp, KEEP)
         os.replace(new, LOCAL / "service.db")

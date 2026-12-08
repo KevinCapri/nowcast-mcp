@@ -199,7 +199,7 @@ def build_loop():
                 servicedb._summary_update(**{"만드는 중": False, "끼움": False, "문제": ["받기가 시작돼 자리 내줌"]})
             elif b not in (0, 1, 2, 4):                 # 1·2는 servicedb가 직접 메일, 4는 다른 만들기가 도는 중
                 mail("service.db 만들기 멈춤", f"코드 {b} — 제한 시간({servicedb.BUILD_TIMEOUT}초)을 넘겼거나 죽음. "
-                     "서비스는 그대로(0.7.5는 service.db를 읽지 않음).")
+                     "서비스는 마지막으로 끼운 service.db(없으면 지금 계산)로 답함.")
         except Exception as e:
             log("만들기 고리 오류", repr(e))
 
@@ -259,6 +259,34 @@ def late_loop():
             log("날씨 고리 오류", repr(e))
 
 
+def restore_local():
+    """0.7.6: 컨테이너가 새로 켜지면 /tmp가 비어 있음 → 보관본(/home/data/service.db)이 지금 코드로 만든 것이면
+    로컬로 복사·검사해 바로 쓰게 함(다르면 아래 만들기가 새로 만듦, 그동안 서비스는 지금 계산)."""
+    local = servicedb.LOCAL / "service.db"
+    if local.exists() or not servicedb.KEEP.exists():
+        return
+    try:
+        info = json.loads(servicedb.SUMMARY.read_text(encoding="utf-8"))
+        if not info.get("끼움") or info.get("지문") != servicedb.fingerprint():
+            log("보관 service.db는 다른 코드로 만든 것 → 새로 만들 때까지 지금 계산")
+            return
+        servicedb.LOCAL.mkdir(parents=True, exist_ok=True)
+        tmp = servicedb.LOCAL / f"restore.{os.getpid()}.part"
+        shutil.copyfile(servicedb.KEEP, tmp)
+        c = sqlite3.connect(tmp)
+        ok = c.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+        c.close()
+        if not ok:
+            tmp.unlink(missing_ok=True)
+            log("보관 service.db quick_check 실패 → 새로 만들 때까지 지금 계산")
+            BUILD_WANTED.set()
+            return
+        os.replace(tmp, local)
+        log("보관 service.db를 로컬로 복사함")
+    except Exception as e:
+        log("보관 service.db 복사 실패", repr(e))
+
+
 def main():
     lk = open(WORKER_LOCK, "w")
     try:
@@ -266,10 +294,12 @@ def main():
     except OSError:
         log("다른 받기 일꾼이 돌고 있어 끝냄")
         sys.exit(LOCKED_EXIT)
+    BUILD_BUSY.unlink(missing_ok=True)                 # 지난번 만들기가 죽어 남은 표시
     import threading
     global BUILD_WANTED, UPDATING
     BUILD_WANTED = threading.Event()
     UPDATING = threading.Event()
+    restore_local()
     threading.Thread(target=late_loop, daemon=True).start()
     threading.Thread(target=build_loop, daemon=True).start()
     update_loop()

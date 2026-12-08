@@ -21,6 +21,7 @@ from server import mcp
 import server  # noqa: E402  (장날 자료 다시 읽기)
 import feedback
 import guard
+import mart
 import timing
 import web
 
@@ -58,6 +59,7 @@ def _worker_loop():
     일꾼이 멈추면 다시 띄운다 — 다른 일꾼이 이미 돌아 잠금 때문에 끝난 경우(코드 3)는 띄우지 않고,
     15분 안에 죽기를 세 번 되풀이하면 운영 메일 한 번 + 다시 띄우는 간격을 10분으로."""
     seen = SIGNAL.stat().st_mtime if SIGNAL.exists() else 0
+    svc = mart.ident()                                 # 0.7.6: 새 service.db가 끼워지면 목록·메모리를 그 파일로 다시
     proc, keep, started, quick, mailed, busy, hold = None, True, 0.0, 0, False, False, 0.0
 
     def _mail(subject, body):
@@ -97,6 +99,11 @@ def _worker_loop():
             if m > seen:
                 seen = m
                 print("[update] 받기 끝 신호 → 목록 다시 계산", flush=True)
+                _after_update()
+            now_svc = mart.ident()
+            if now_svc != svc:
+                svc = now_svc
+                print(f"[update] service.db {'바꿔 끼움' if now_svc else '못 씀'} → 목록 다시", flush=True)
                 _after_update()
             b = BUILD_BUSY.exists()
             if b != busy:

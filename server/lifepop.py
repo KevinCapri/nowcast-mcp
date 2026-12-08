@@ -422,9 +422,13 @@ _fit_locks = {}
 
 
 def _fit(db, method="nc", wait=True):
-    """wait=False면 다른 요청이 만드는 중일 때 기다리지 않고 None(그 요청은 다음 방법으로)."""
+    """wait=False면 다른 요청이 만드는 중일 때 기다리지 않고 None(그 요청은 다음 방법으로). 0.7.6: 마트(M11) 먼저."""
     import threading
     import time
+    import mart
+    m = mart.fit(method)
+    if m is not mart.MISS:
+        return m
     hit = _fit_mem.get(method)
     if hit and time.time() - hit[0] < _FIT_TTL:
         return hit[1]

@@ -8,6 +8,7 @@
 import datetime as dt
 
 import analysis as A
+import mart
 import baseball
 import bigevents
 import festival
@@ -68,7 +69,7 @@ def _weather(db, sido, sigungu, wos):
     if not r or not wos:
         return out, None
     q = f"SELECT week_order, rn_sum, sd_max FROM weather_week WHERE stn=? AND week_order IN ({','.join('?' * len(wos))})"
-    for wo, rn, sd_ in db.execute(q, (r[0], *wos)):
+    for wo, rn, sd_ in mart.live_for(db).execute(q, (r[0], *wos)):
         if sd_ is not None and sd_ >= 5:
             out.setdefault(wo, []).append(f"눈 {sd_:g}cm(그 주 최고 적설)")
         if rn is not None and rn >= 80:

@@ -58,6 +58,7 @@ def _login_page(msg=""):
     m = f'<p class="err">{_e(msg)}</p>' if msg else ""
     return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico?v=1205" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1205">
 <title>로그인</title><style>
 body{{font-family:Pretendard,'Noto Sans KR',system-ui,sans-serif;background:#f5f6f8;color:#1f2937;margin:0}}
 form{{max-width:320px;margin:18vh auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:24px}}
@@ -205,7 +206,8 @@ def _page(days):
     rc_html = ['<table class="list"><tr><th>처음 잡힌 날</th><th>지역</th><th>기간</th><th>방향</th><th>최대 차이</th></tr>']
     try:
         import web as _web
-        rc = _web._conn().execute("SELECT sido, sigungu, start, last, sign, peak, first_seen FROM raw_check "
+        import mart
+        rc = mart.live_for(_web._conn()).execute("SELECT sido, sigungu, start, last, sign, peak, first_seen FROM raw_check "
                                  "ORDER BY first_seen DESC LIMIT 30").fetchall()
     except Exception:
         rc = []
@@ -220,6 +222,7 @@ def _page(days):
     sel = "".join(f'<a href="?days={d}"{" class=on" if d == days else ""}>{d}일</a>' for d in (7, 30, 90, 365))
     return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/favicon.ico?v=1205" sizes="any"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=1205">
 <title>운영 현황</title><style>
 body{{font-family:Pretendard,'Noto Sans KR',system-ui,sans-serif;background:#f5f6f8;color:#1f2937;margin:0}}
 .wrap{{max-width:1080px;margin:0 auto;padding:24px 16px 60px}} h1{{font-size:22px;margin:0 0 4px}}

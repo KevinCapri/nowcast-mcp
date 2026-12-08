@@ -41,4 +41,17 @@ u = guard.usage_summary(at(1, 0, 0))
 assert u["daily_rule"] == {"gap_min": 30, "switch_min": 5}
 assert sum(x["calls"] for x in u["daily"]) == len(rows), u["daily"]
 assert all(x["client"] != guard.MONITOR_CLIENT for x in u["daily"])
-print("날짜별 이용 수 시험 통과: 번호·시간·지역 짐작, 자정 넘김, 측정 빠짐")
+
+# 0.7.6: 자동 점검(이름이 '__'로 시작·없는 Tool 이름)은 표시되고 집계에서 빠짐
+assert guard.is_auto("__verifymcp_auth_probe_1__") == 1 and guard.is_auto("__mcp_index_nonexistent__") == 1
+assert guard.is_auto("apple") == 1 and guard.is_auto("list_regions") == 0 and guard.is_auto("web:regions") == 0
+con = guard._con()
+for t in ("__mcp_index_nonexistent__", "apple"):
+    con.execute("INSERT INTO usage(at,tool,args,ok,ms,client,session,auto) VALUES(?,?,?,?,?,?,?,?)",
+                (at(28, 9, 6), t, "{}", 0, 5, "기타", "", guard.is_auto(t)))
+con.commit(); con.close()
+u2 = guard.usage_summary(at(1, 0, 0))
+assert sum(x["calls"] for x in u2["daily"]) == len(rows), u2["daily"]
+assert u2["auto"] == [{"date": "2026-11-28", "client": "기타", "calls": 2}], u2["auto"]
+assert all(t["tool"] not in ("apple", "__mcp_index_nonexistent__") for t in u2["tools"])
+print("날짜별 이용 수 시험 통과: 번호·시간·지역 짐작, 자정 넘김, 측정 빠짐, 자동 점검 빠짐")
