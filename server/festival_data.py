@@ -58,6 +58,18 @@ def build(plan, fix):
     """(고친 표, 못 넣은 줄 [(fix 줄, 까닭)]). plan·fix는 csv 줄(dict) 목록."""
     out = [dict(r) for r in plan]
     idx = {(r["fid"], r["y"]): r for r in out}
+    places = {(r["sido"], r["sigungu"]) for r in out}
+
+    def place(x):
+        """지역 고침 칸(sido·sigungu): 비면 그대로. 계획표에 축제가 하나라도 있는 지역 이름만 받음."""
+        sd, sg = (x.get("sido") or "").strip(), (x.get("sigungu") or "").strip()
+        if not sd and not sg:
+            return None
+        if not (sd and sg):
+            raise ValueError("지역 고침은 sido·sigungu를 함께")
+        if (sd, sg) not in places:
+            raise ValueError(f"계획표에 없는 지역 이름 {sd} {sg}")
+        return sd, sg
     drop, add, bad = set(), [], []
     for x in fix:
         k = (x.get("fid", ""), x.get("y", ""))
@@ -74,7 +86,10 @@ def build(plan, fix):
                 s, e = dt.date.fromisoformat(x["s"]), dt.date.fromisoformat(x["e"])
                 if s > e:
                     raise ValueError("시작이 끝보다 늦음")
+                pl = place(x)
                 r["s"], r["e"], r["main_mon"] = s.isoformat(), e.isoformat(), table_main_week(s, e).isoformat()
+                if pl:
+                    r["sido"], r["sigungu"] = pl
             else:
                 base = [r for r in out if r["fid"] == k[0]]
                 if not base:
@@ -86,7 +101,8 @@ def build(plan, fix):
                 if s > e:
                     raise ValueError("시작이 끝보다 늦음")
                 b = max(base, key=lambda r: r["y"])
-                add.append({**b, "y": k[1], "name": x.get("name") or b["name"],
+                pl = place(x) or (b["sido"], b["sigungu"])
+                add.append({**b, "y": k[1], "name": x.get("name") or b["name"], "sido": pl[0], "sigungu": pl[1],
                             "s": s.isoformat(), "e": e.isoformat(), "main_mon": table_main_week(s, e).isoformat()})
         except Exception as ex:
             bad.append((x, ex))

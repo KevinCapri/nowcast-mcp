@@ -14,6 +14,8 @@ PLAN = [
     {"sido": "가도", "sigungu": "나군", "fid": "가도 나군|봄축제", "y": "2026", "name": "2026 봄축제",
      "s": "2026-04-04", "e": "2026-04-05", "main_mon": "2026-03-30"},
 ]
+OTHER = {"sido": "가도", "sigungu": "다시", "fid": "가도 다시|가을축제", "y": "2026", "name": "2026 가을축제",
+         "s": "2026-10-03", "e": "2026-10-04", "main_mon": "2026-09-28"}
 
 
 def fix(**k):
@@ -50,6 +52,19 @@ def test_guards():
     assert len(bad) == 1
     _, bad = FD.build(PLAN, [fix(plan_s="2026-04-04", s="2026-04-12", e="2026-04-11")])   # 앞뒤 바뀜
     assert len(bad) == 1
+
+
+def test_place_fix():
+    plan = PLAN + [OTHER]                                                              # '가도 다시'가 계획표에 있음
+    rows, bad = FD.build(plan, [fix(plan_s="2026-04-04", s="2026-04-11", e="2026-04-12", sido="가도", sigungu="다시")])
+    assert not bad
+    r = [r for r in rows if r["fid"] == "가도 나군|봄축제" and r["y"] == "2026"][0]
+    assert (r["sido"], r["sigungu"], r["fid"]) == ("가도", "다시", "가도 나군|봄축제")   # fid(이름표)는 그대로
+    assert [r for r in rows if r["y"] == "2025"][0]["sigungu"] == "나군"               # 다른 회차는 그대로
+    _, bad = FD.build(plan, [fix(plan_s="2026-04-04", s="2026-04-11", e="2026-04-12", sido="가도", sigungu="없는군")])
+    assert len(bad) == 1                                                               # 계획표에 없는 지역
+    _, bad = FD.build(plan, [fix(plan_s="2026-04-04", s="2026-04-11", e="2026-04-12", sigungu="다시")])
+    assert len(bad) == 1                                                               # 시도 없이
 
 
 def test_table_rule_matches_csv():
