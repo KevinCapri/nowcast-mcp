@@ -26,3 +26,9 @@ def test_kst_after_9():
     utc = dt.datetime(2026, 12, 29, 3, 0, tzinfo=dt.timezone.utc)  # 한국 12:00
     with mock.patch.object(kst.dt, "datetime", _at(utc)):
         assert kst.today() == dt.date(2026, 12, 29)
+
+
+if __name__ == "__main__":
+    test_kst_before_9()
+    test_kst_after_9()
+    print("kst.today 두 경우 통과")

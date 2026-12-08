@@ -60,3 +60,5 @@ jobs:
         run: python tests/test_usage_daily.py
       - name: 인구감소지역 지정 이력(0.7.3 기간별 목록)
         run: python tests/test_depop_history.py
+      - name: 한국 날짜(0.7.7 — 앱 시계가 UTC여도 00–09시 경계)
+        run: python tests/test_today_kst.py
