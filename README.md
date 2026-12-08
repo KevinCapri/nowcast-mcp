@@ -52,4 +52,6 @@
 코드는 MIT 라이선스입니다. 저장소에 들어 있는 자료 파일(축제·시장 목록 등)은 각 출처의 이용 조건을 따릅니다.
 
 ---
-<a href="https://github.com/KevinCapri"><img src="docs/kevincapri_social_preview.png" alt="Kevin Capri" width="320"></a>
+<p align="center">
+  <a href="https://github.com/KevinCapri"><img src="docs/kevincapri_social_preview.png" alt="Kevin Capri" width="320"></a>
+</p>
