@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline"))
 import load_kopis as K
+K.MAX_CALLS = 20   # 아래 멈춤 자리(구간·쪽)는 20번 기준 — 운영 값(0.7.8부터 10)과 따로 두고 이어 받기 구조만 시험
 
 db = Path(tempfile.mkdtemp()) / "k.db"
 con = sqlite3.connect(db)
