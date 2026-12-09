@@ -4,11 +4,13 @@ import datetime as dt
 import json
 from pathlib import Path
 
+import kst
+
 HERE = Path(__file__).resolve().parent
 
 
 def status(today=None):
-    today = today or dt.date.today()
+    today = today or kst.today()
     out = []
     for s in json.loads((HERE / "manual_sources.json").read_text(encoding="utf-8")):
         latest = s.get("기준")
