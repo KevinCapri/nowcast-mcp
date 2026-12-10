@@ -166,16 +166,21 @@ def event_days(region):
         ev = {}
         for name in ("festivals.csv", "events.csv"):
             try:
-                with open(HERE / name, encoding="utf-8") as f:
-                    for r in csv.DictReader(f):
-                        try:
-                            s, e = _d(r["s"]), _d(r["e"])
-                        except (ValueError, TypeError, KeyError):
-                            continue
-                        k = analysis.canon(r["sido"], r["sigungu"])
-                        while s <= e:
-                            ev.setdefault(k, set()).add(s)
-                            s += dt.timedelta(days=1)
+                if name == "festivals.csv":
+                    import festival_data
+                    src = festival_data.rows()       # 확인한 회차는 실제 날짜(festival_fix.csv)
+                else:
+                    with open(HERE / name, encoding="utf-8") as f:
+                        src = list(csv.DictReader(f))
+                for r in src:
+                    try:
+                        s, e = _d(r["s"]), _d(r["e"])
+                    except (ValueError, TypeError, KeyError):
+                        continue
+                    k = analysis.canon(r["sido"], r["sigungu"])
+                    while s <= e:
+                        ev.setdefault(k, set()).add(s)
+                        s += dt.timedelta(days=1)
             except OSError:
                 pass
         _EVENT_DAYS = ev

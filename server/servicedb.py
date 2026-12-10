@@ -483,9 +483,9 @@ def build():
     # M5 축제 회차 — 축제 이름마다 지금 결과('다음 회차' 줄은 오늘 날짜에 기대므로 빼고 저장, 요청 때 붙임)
     _phase("M5")
     t = time.time()
-    import csv
     seen = set()
-    for r in csv.DictReader(open(HERE / "festivals.csv", encoding="utf-8")):
+    import festival_data
+    for r in festival_data.rows():
         seen.add((r["sido"], r["sigungu"], r["name"]))
     con.execute("CREATE TABLE m5_festival(code, sido, sigungu, name, v)")
     for sd, sg, name in sorted(seen):
