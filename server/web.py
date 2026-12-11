@@ -591,7 +591,7 @@ def _sentences(weeks, fest_weeks, inside_flat, area_word, key="level"):
             d = w.get("holiday_detail")
             out.append(f"{w['label']}는 연휴가 있는 주{'(' + d + ')' if d else ''}라 평소와 비교하기 어렵습니다.")
     if inside_flat:
-        out.append(f"{area_word} 안 이동은 기간 내내 거의 그대로였습니다.")
+        out.append(f"{area_word} 관내 이동(같은 시군구 안 이동)은 기간 내내 거의 그대로였습니다.")
     out.append("증가 또는 감소 이유는 이 자료만으로 알 수 없습니다. 그래프 아래 적힌 공휴일·축제·날씨를 함께 참고하세요.")
     return out
 

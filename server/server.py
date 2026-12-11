@@ -750,7 +750,7 @@ def _movement(
         return {"error": "결과 없음. 이름 표기(list_regions), 기간, 유출은 2023년부터라는 점을 확인할 것."}
     out = {"단위": "일평균 이동 건수"}
     if category in ("시군구", "시도"):
-        out["세는 사람"] = "outside(관외)는 " + WHO_COUNTED
+        out["세는 사람"] = f"관외 {direction}은 " + WHO_COUNTED
     if not start_week or a <= (2019011 if direction == "유입" else 2023011):
         out["자료 시작"] = ("주 단위 이동은 " + ("2019년 1월(유입)" if direction == "유입" else "2023년 1월(유출)") + "부터, "
                         "평소와 다른지 판정은 2023년 5월 말쯤부터, 날짜별 방문자(관광공사)는 그보다 뒤부터 있어요(자료마다 시작이 달라요).")
@@ -771,7 +771,7 @@ def _movement(
         out["달별 읽는 법"] = movement.MONTH_NOTE
         out["주마다 자세히"] = movement.MONTH_PROMPT
     else:
-        out["data"] = [{"week": w, "dates": analysis.week_dates(wo), "within": x, "outside": y, "total": t}
+        out["data"] = [{"week": w, "dates": analysis.week_dates(wo), "관내 이동": x, "관외 " + direction: y, "합계": t}
                        for w, x, y, t, wo in shown]
     if len(rows) > len(shown):
         first_shown = shown[0][4]
@@ -1520,7 +1520,7 @@ Breakdown = Literal["성별", "연령", "입지유형", "시도"]
 def get_national_breakdown(period: Annotated[str, Field(description="기간(날짜·주차·달·명절·계절 이름). 비우면 가장 최근 주")] = "",
                            by: Annotated[Breakdown, Field(description="나눌 기준: 성별·연령·입지유형(관광지·상업지역 등)·시도")] = "연령"
                            ) -> dict:
-    """전국 외부 이동을 성별·연령·지역 유형(관광지형 등)·시도로 나눠 봄. 지역별(시군구·시도 안의 연령·성별)은 없음.
+    """전국 유입 이동을 성별·연령·지역 유형(관광지형 등)·시도로 나눠 봄 — 외지에서 온 관외 유입과 같은 시군구 안 관내 이동을 함께 세고, 비중은 둘을 더한 합계 기준. 지역별(시군구·시도 안의 연령·성별)은 없음.
     단위: [기간 · 전국 하루 평균 이동 건수(건)]
     - 한 번에 한 기준만(기준끼리 더하지 않음). 한 지역의 흐름은 get_trend."""
     if period:

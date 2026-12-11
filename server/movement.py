@@ -102,7 +102,7 @@ def breakdown(db, direction, category, a, b):
         wk, its = by_wo[wo]
         s = sum(t for _, _, _, t in its) or 1
         data.append({"week": wk, "dates": analysis.week_dates(wo),
-                     "항목": [{"item": it, "within": wi, "outside": ou, "total": to, "share_pct": round(to / s * 100, 1)}
+                     "항목": [{"item": it, "관내 이동": wi, "관외 " + direction: ou, "합계": to, "합계 비중(%)": round(to / s * 100, 1)}
                             for it, wi, ou, to in its]})
     out["data"] = data
     if len(ms) > 1:
