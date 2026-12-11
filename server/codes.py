@@ -1,0 +1,144 @@
+"""코드층 C1·C1a·C2 — 기간 붙은 지역 코드(0.8.0 바닥 일).
+
+region_map(받기가 만드는 지역 연결표)과 region_lineage.csv(행정구역이 바뀐 날, 손으로 고치는 표)로
+세 표를 만든다. 결과 숫자에는 손대지 않는 바닥 표 — 지금 Tool은 아직 이 표를 읽지 않는다.
+
+- C1 region: 지역 하나 = region_id, 층(전국·시도·시·시군구), 위 지역, 이름, 유효 기간(날짜·주차), 자료별 코드.
+  region_id는 지금 행정 코드(region_map reg_pop 첫 값)를 그대로 쓰고, 한 번 정하면 바꾸지 않는다
+  (코드가 바뀌어도 같은 곳이면 같은 region_id — 예 군위군 27720, 광주 광산구 12330).
+  시도 이름만 바뀐 곳(광주·전남 → 전남광주통합특별시, 군위 경북 → 대구)은 같은 region_id에 이름 줄이 둘.
+  '시' 층(일반구를 가진 시)은 구 코드의 끝자리를 0으로 한 코드(수원 41111 → 41110), 시도는 앞 두 자리 + 000, 전국은 00000.
+- C1a region_lineage: 옛 지역 → 새 지역, 날짜, 종류(나뉨·합침·소속 바뀜·시도 이름 바뀜). 긴 흐름이 끊기지 않게 잇는 데 씀.
+- C2 region_name: 부르는 이름 → region_id(같은 이름이 여러 곳이면 여러 줄, 모호 표시).
+
+나우캐스트는 개편을 주 경계로 끊는다(부천 일반구는 2024-01-01 설치인데 2024.02.1주차부터). 날짜 기간은 lineage의 날짜,
+주차 기간은 region_map의 a·b를 그대로 둔다 — 둘이 다를 수 있다는 걸 표가 그대로 보여 준다.
+"""
+import csv
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+LINEAGE_CSV = HERE / "region_lineage.csv"
+NATION = "00000"
+LEVELS = ("전국", "시도", "시", "시군구")
+SIDO_SHORT = {
+    "서울특별시": "서울", "부산광역시": "부산", "대구광역시": "대구", "인천광역시": "인천", "광주광역시": "광주",
+    "대전광역시": "대전", "울산광역시": "울산", "세종특별자치시": "세종", "경기도": "경기", "강원특별자치도": "강원",
+    "충청북도": "충북", "충청남도": "충남", "전북특별자치도": "전북", "전라남도": "전남", "경상북도": "경북",
+    "경상남도": "경남", "제주특별자치도": "제주", "전남광주통합특별시": "전남광주",
+}
+# 시도 코드(앞 두 자리). 통합특별시는 새 코드 12, 옛 광주 29·전남 46은 기간이 끝난 시도로 남김
+SIDO_CODE = {
+    "서울특별시": "11", "부산광역시": "26", "대구광역시": "27", "인천광역시": "28", "광주광역시": "29",
+    "대전광역시": "30", "울산광역시": "31", "세종특별자치시": "36", "경기도": "41", "강원특별자치도": "51",
+    "충청북도": "43", "충청남도": "44", "전북특별자치도": "52", "전라남도": "46", "경상북도": "47",
+    "경상남도": "48", "제주특별자치도": "50", "전남광주통합특별시": "12",
+}
+
+
+def _first(v):
+    return (str(v).split(",")[0].strip() if v not in (None, "") else "") or None
+
+
+def load_lineage(path=LINEAGE_CSV):
+    with open(path, encoding="utf-8") as f:
+        return [r for r in csv.DictReader(f)]
+
+
+def _lineage_dates(lineage):
+    """(시도, 시군구) → (시작 날짜, 끝 날짜). 바뀐 날이 기록된 곳만. 끝 날짜는 바뀐 날 전날이 아니라 바뀐 날(끝 미포함)."""
+    start, end = {}, {}
+    for r in lineage:
+        d = r["date"]
+        if r["from_sigungu"] == "*":
+            end[("*", r["from_sido"])] = d
+            start[("*", r["to_sido"])] = d
+            continue
+        end[(r["from_sido"], r["from_sigungu"])] = d
+        start[(r["to_sido"], r["to_sigungu"])] = d
+    return start, end
+
+
+def build_rows(region_map_rows, lineage=None):
+    """region_map 줄([sido, sigungu, a, b, reg_pop, datalab, life_pop, commute, foreigners, commute_city])로
+    (region 줄들, region_name 줄들)을 만든다. DB 없이도 시험할 수 있게 순수 함수로 둔다."""
+    lineage = load_lineage() if lineage is None else lineage
+    d_start, d_end = _lineage_dates(lineage)
+    region, names = [], []
+    seen_sido = {}
+    cities = {}
+    for sd, sg, a, b, rp, dl, lp, cm, fo, cm_city in region_map_rows:
+        rid = _first(rp)
+        if rid is None:
+            raise ValueError(f"지역 코드 없음: {sd} {sg}")
+        sd_code = SIDO_CODE[sd] + "000"
+        parent = sd_code
+        level = "시군구"
+        if " " in sg:                                  # 일반구: '수원시 권선구'
+            city = sg.split(" ", 1)[0]
+            city_id = rid[:4] + "0"
+            parent = city_id
+            cities.setdefault((sd, city, city_id), []).append((a, b))
+        ds = d_start.get((sd, sg)) or d_start.get(("*", sd)) or ""
+        de = d_end.get((sd, sg)) or d_end.get(("*", sd)) or ""
+        region.append((rid, level, parent, sd, sg, ds, de, a, b, rp, dl, lp, cm, fo))
+        seen_sido.setdefault((sd, sd_code), []).append((a, b))
+    for (sd, city, cid), spans in sorted(cities.items()):
+        a, b = min(s[0] for s in spans), max(s[1] for s in spans)
+        ds = d_start.get((sd, city)) or d_start.get(("*", sd)) or ""
+        de = d_end.get((sd, city)) or d_end.get(("*", sd)) or ""
+        region.append((cid, "시", SIDO_CODE[sd] + "000", sd, city, ds, de, a, b, None, None, None, None, None))
+    for (sd, sdc), spans in sorted(seen_sido.items()):
+        a, b = min(s[0] for s in spans), max(s[1] for s in spans)
+        region.append((sdc, "시도", NATION, sd, "", d_start.get(("*", sd), ""), d_end.get(("*", sd), ""),
+                       a, b, None, None, None, None, None))
+    allspan = [r[7] for r in region], [r[8] for r in region]
+    region.append((NATION, "전국", "", "", "", "", "", min(allspan[0]), max(allspan[1]),
+                   None, None, None, None, None))
+
+    # C2 부르는 이름 → region_id. 같은 이름이 여러 곳(중구·동구·고성군 등)이면 모두 넣고 모호 표시
+    pairs = set()
+    for r in region:
+        rid, level, _p, sd, sg = r[:5]
+        if level == "전국":
+            pairs.update({("전국", rid)})
+            continue
+        if level == "시도":
+            pairs.update({(sd, rid), (SIDO_SHORT[sd], rid)})
+            continue
+        pairs.update({(f"{sd} {sg}", rid), (f"{SIDO_SHORT[sd]} {sg}", rid), (sg, rid)})
+        if level == "시군구" and " " in sg:              # '권선구'만, '수원 권선구'
+            city, gu = sg.split(" ", 1)
+            pairs.update({(gu, rid), (f"{city[:-1]} {gu}", rid)})
+    by_name = {}
+    for n, rid in pairs:
+        by_name.setdefault(n, set()).add(rid)
+    for n in sorted(by_name):
+        ids = sorted(by_name[n])
+        for rid in ids:
+            names.append((n, rid, 1 if len(ids) > 1 else 0))
+    return region, names
+
+
+REGION_COLS = ("region_id", "level", "parent_id", "sido", "sigungu", "start_date", "end_date",
+               "start_week", "end_week", "reg_pop", "datalab", "life_pop", "commute", "foreigners")
+
+
+def build(con, lineage=None):
+    """con(service.db 만드는 중인 연결)에 region·region_lineage·region_name 세 표를 만든다."""
+    rows = con.execute("SELECT sido, sigungu, a, b, reg_pop, datalab, life_pop, commute, foreigners, commute_city "
+                       "FROM region_map").fetchall()
+    lineage = load_lineage() if lineage is None else lineage
+    region, names = build_rows(rows, lineage)
+    con.execute(f"CREATE TABLE region({', '.join(REGION_COLS)})")
+    con.executemany(f"INSERT INTO region VALUES({','.join('?' * len(REGION_COLS))})", region)
+    con.execute("CREATE INDEX region_k ON region(region_id)")
+    con.execute("CREATE INDEX region_n ON region(sido, sigungu)")
+    con.execute("CREATE TABLE region_lineage(date, kind, from_sido, from_sigungu, to_sido, to_sigungu)")
+    con.executemany("INSERT INTO region_lineage VALUES(?,?,?,?,?,?)",
+                    [(r["date"], r["kind"], r["from_sido"], r["from_sigungu"], r["to_sido"], r["to_sigungu"])
+                     for r in lineage])
+    con.execute("CREATE TABLE region_name(name, region_id, ambiguous)")
+    con.executemany("INSERT INTO region_name VALUES(?,?,?)", names)
+    con.execute("CREATE INDEX region_name_k ON region_name(name)")
+    return len(region), len(names)
