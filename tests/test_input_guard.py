@@ -29,21 +29,20 @@ def text(r):
 
 async def main():
     cases = [
-        ("compare_same_week", {"sido": "경상북도", "sigungu": "경주시", "week": "2025.10.2주차", "years_back": 5},
+        ("compare_past_years", {"sido": "경상북도", "sigungu": "경주시", "period": "2025.10.2주차", "years_back": 5},
          "입력값이 받을 수 있는 범위를 벗어났다. years_back은 1–3만 받는다(받은 값: 5). 고쳐서 다시 물을 것."),
-        ("get_movement", {"start_week": "2025.10.2주차", "direction": "들어옴", "category": "성별"},
-         "입력값이 받을 수 있는 범위를 벗어났다. direction은 '유입', '유출' 중 하나만 받는다(받은 값: '들어옴'). "
+        ("get_national_breakdown", {"period": "2025.10.2주차", "by": "나이"},
+         "입력값이 받을 수 있는 범위를 벗어났다. by는 '성별', '연령', '입지유형', '시도' 중 하나만 받는다(받은 값: '나이'). "
          "고쳐서 다시 물을 것."),
-        ("compare_same_week", {"sigungu": "경주시", "week": "2025.10.2주차"},
+        ("compare_past_years", {"sigungu": "경주시", "period": "2025.10.2주차"},
          "sido가 빠졌다. 넣어서 다시 물을 것."),
-        ("find_unusual_regions", {"top": "많이"},
+        ("find_peak_periods", {"sido": "경상북도", "sigungu": "경주시", "top": "많이"},
          "top은 숫자로 넣을 것(받은 값: '많이')."),
-        ("find_unusual_regions", {"top": 0},
+        ("find_peak_periods", {"sido": "경상북도", "sigungu": "경주시", "top": 0},
          "입력값이 받을 수 있는 범위를 벗어났다. top은 1–30만 받는다(받은 값: 0). 고쳐서 다시 물을 것."),
-        # 0.7.0 새 입력
-        ("find_unusual_regions", {"order": "드문 일 순"}, None),
-        ("find_unusual_regions", {"rank_from": "많이"}, None),
-        ("get_movement", {"start_week": "2025.10.2주차", "direction": "유입", "category": "시군구", "order": "인구순"}, None),
+        ("find_peak_periods", {"sido": "경상북도", "sigungu": "경주시", "order": "드문 일 순"}, None),
+        ("rank_regions", {"rank_from": "많이"}, None),
+        ("rank_regions", {"basis": "인구순"}, None),
     ]
     for name, args, want in cases:
         r = await S.mcp.call_tool(name, args)

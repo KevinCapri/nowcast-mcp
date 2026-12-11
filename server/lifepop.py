@@ -539,7 +539,7 @@ def estimate_unpublished(db, sido, sigungu, ym):
                                 "대신 바깥에서 들어온 이동이 평소보다 많았는지는 알려 드릴 수 있어요.",
                 "이유": f"주민의 {share:.0f}%가 다른 지역으로 출근하는 지역이라 통근 이동이 방문과 섞인다. "
                        "시험한 대도시 구에서 오차가 23–28%(최대 115%)여서 추정치를 내지 않는다. "
-                       "대신 외부 유입 규모와 평소 대비 변화(analyze_region_week)로 답할 것."}
+                       "대신 외부 유입 규모와 평소 대비 변화(analyze_period)로 답할 것."}
         return feedback.cant(out, "통근 많아 추정 안 함")
     nc = _nc_month(db, sido, sigungu)
     if ym not in nc or nc[ym][1] < 3:

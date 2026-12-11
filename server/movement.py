@@ -200,7 +200,7 @@ def rank(db, direction, a, b, top, rank_from, area, pop_of, order=ORDERS[0]):
         "지역 범위": area_name + (f"({area_src})" if area != "전체" else ""),
         "읽는 법": ["많이 오는 곳은 지역 크기와 주변 인구에 따라 정해지는 면이 커요. 좋고 나쁨을 뜻하지 않아요.",
                  "지역이 작게 나뉜 곳(구)일수록 옆 지역에서 온 이동까지 들어가 크게 잡혀요. 넓은 시·군과 바로 견줄 때는 이 점을 함께 봐 주세요.",
-                 "이 순위는 이동이 '많은' 곳이다. 평소보다 '늘어난' 곳은 find_unusual_regions로 따로 본다."],
+                 "이 순위는 이동이 '많은' 곳이다. 평소보다 '늘어난' 곳은 rank_regions(basis '평소 대비')로 따로 본다."],
         "지역 수": len(lst),
         "순위": out_rows,
     }

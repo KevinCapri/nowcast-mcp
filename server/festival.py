@@ -214,8 +214,8 @@ def _next_round(past):
         return {"다음 회차(문체부 계획)": f"{nxt[0]['s']}–{nxt[0]['e']}"}
     ls = dt.date.fromisoformat(past[-1]["s"])
     return {"다음 회차": (f"다음 회차 일정은 아직 이 서비스에 없어요. 지난 회차({ls.year}년 {ls.month}월)를 바탕으로 한 참고 예측이에요. "
-                      "이용자가 올해 일정을 알려 주면 start_date·end_date에 넣어 다시 부를 것(이 문장을 먼저 전할 것). "
-                      "지난 회차에 실제로 몇 명이 왔는지 물은 것이면 이 결과가 아니라 get_datalab_daily로 그 날짜의 하루 방문자를 보여 줄 것.")}
+                      "이용자가 올해 일정을 알려 주면 forecast의 period에 넣어 다시 부를 것(이 문장을 먼저 전할 것). "
+                      "지난 회차에 실제로 몇 명이 왔는지 물은 것이면 이 결과가 아니라 check_festival_visitors로 그 회차의 날짜별 방문자를 보여 줄 것.")}
 
 
 def forecast(db, sido, sigungu, name="", start_date="", end_date=""):

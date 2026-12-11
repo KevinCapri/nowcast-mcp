@@ -5,8 +5,8 @@
 결과 글자 수보다 약 12% 김)가 LIMIT을 넘으면 결과 대신 '무엇을 얼마로 줄여 다시 물을지' 안내를 돌려준다.
 짧은 결과는 그대로 나간다(결과 칸 이름·모양도 그대로).
 
-줄일 것: 기간이 있는 도구는 기간, find_unusual_regions는 top(기간은 그대로 — 전체 기간 순위가 핵심),
-compare_same_week는 years_back, 둘 다 없는 도구는 '결과가 너무 길다'만(서버 기록에 남김).
+줄일 것: 기간이 있는 도구는 기간, rank_regions·find_peak_periods는 top(기간은 그대로 — 전체 기간 순위가 핵심),
+compare_past_years는 years_back, 둘 다 없는 도구는 '결과가 너무 길다'만(서버 기록에 남김).
 """
 import datetime as dt
 import functools
@@ -20,15 +20,19 @@ LIMIT = 20000          # PlayMCP 24,000자에 여유를 둔 값(운영하며 조
 MARGIN = 0.9           # 권장 값은 여유를 두고 계산
 
 # 도구 → (줄일 것 종류, 시작 인자, 끝 인자)
+# 0.8.0: 'any'는 시작·끝 칸이 날짜·주차·달 아무것이나, 'period'는 한 칸에 'A~B'(또는 하나)
 PERIOD = {
-    "get_movement": ("week", "start_week", "end_week"),
-    "get_region_calendar": ("date", "start", "end"),
-    "get_datalab_daily": ("date", "start_date", "end_date"),
-    "estimate_life_pop": ("month", "year_month", "end_month"),
+    "get_trend": ("any", "start", "end"),
+    "get_events": ("period", "period", None),
+    "analyze_period": ("period", "period", None),
+    "get_national_breakdown": ("period", "period", None),
+    "compare_regions": ("period", "period", None),
+    "get_population": ("month", "year_month", "end_month"),
 }
 COUNT = {
-    "find_unusual_regions": "top",
-    "compare_same_week": "years_back",
+    "rank_regions": "top",
+    "find_peak_periods": "top",
+    "compare_past_years": "years_back",
 }
 
 
@@ -72,6 +76,10 @@ def _month(s):
         return None
 
 
+def _any(s):
+    return _week_date(s) or (_date(s) if re.match(r"\s*\d{4}\D\d{1,2}\D\d{1,2}", str(s or "")) else None) or _month(s)
+
+
 def advice(name, kwargs, length):
     """넘었을 때 돌려줄 안내."""
     ratio = LIMIT / length * MARGIN
@@ -79,8 +87,15 @@ def advice(name, kwargs, length):
            "결과 길이(자)": length, "한도(자)": LIMIT}
     if name in PERIOD:
         kind, a, b = PERIOD[name]
-        conv = {"week": _week_date, "month": _month}.get(kind, _date)
-        d0, d1 = conv(kwargs.get(a)), conv(kwargs.get(b))
+        if kind == "period":
+            x, _, y = str(kwargs.get(a) or "").replace("–", "~").partition("~")
+            d0, d1 = _any(x), _any(y or x)
+            kind, b = ("week" if "주차" in x else "date"), a
+        else:
+            conv = {"week": _week_date, "month": _month, "any": _any}.get(kind, _date)
+            d0, d1 = conv(kwargs.get(a)), conv(kwargs.get(b))
+            if kind == "any":
+                kind = "week" if "주차" in f"{kwargs.get(a)}{kwargs.get(b)}" else "date"
         if d0 and d1 and d1 >= d0:
             days = (d1 - d0).days + (7 if kind == "week" else 1)
             if kind == "month":
@@ -94,7 +109,7 @@ def advice(name, kwargs, length):
                 n = max(1, math.floor(days * ratio))
                 want = f"{n}일"
             out["error"] += f"기간을 {want} 이하로 줄여 나눠서 다시 물을 것."
-            out["줄일 것"] = f"기간({a}–{b})"
+            out["줄일 것"] = f"기간({a}–{b})" if a != b else f"기간({a})"
             out["권장"] = want + " 이하"
         else:
             out["error"] += "기간을 지금의 절반 이하로 줄여 나눠서 다시 물을 것."

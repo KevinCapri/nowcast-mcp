@@ -91,11 +91,11 @@ live = _ThreadDB(DB)                  # 날씨·자료 현황처럼 만들기 �
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.7.8"
+VERSION = "0.8.0"
 TOOLS_CHANGED = "2026-12-01"
-TOOLS = ["get_metadata", "list_regions", "get_movement", "analyze_region_week",
-         "find_unusual_regions", "estimate_life_pop", "forecast_festival", "get_datalab_daily", "report_issue",
-         "get_region_calendar", "get_bloom_foliage", "get_data_status", "compare_same_week"]
+TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
+         "rank_regions", "find_peak_periods", "get_events", "forecast", "get_national_breakdown", "get_population",
+         "get_metadata", "get_data_status", "list_regions", "report_issue", "compare_regions", "describe_region"]
 TOOL_NOTICE = {"버전": VERSION, f"도구 목록({len(TOOLS)}개)": TOOLS, "도구가 바뀐 날": TOOLS_CHANGED,
                "안내": "지금 쓸 수 있는 도구에 이 목록 중 없는 것이 있으면, 이용자에게 대화에서 한 번만 "
                      "'이 서비스에 새 도구(이름)가 생겼다. 커넥터(앱)를 끊었다 다시 연결하면 쓸 수 있다'고 알릴 것."}
@@ -137,7 +137,7 @@ CALC = "계산: " + SERVICE_FULL
 # 결과 맨 앞에 붙이는 '답할 때 지킬 것'(2026-11-14 시험: AI가 출처를 빼고, 공표 통계를 '비공식 추정'이라 부르고,
 # 1.9배를 '약 2배'로 반올림하고, 일별 방문자를 더해 '몇 명'을 만듦 → 결과 안에서 바로 보이게)
 # 0.6.3(2026-11-22, TEST 2-5): '몇 명' 질문에 날짜별 방문자 안내를 빠뜨려 규칙을 맨 앞으로
-COUNT_RULE = "건 결과를 '명'으로 바꿔 말하지 말 것. 사람 수가 궁금하면 날짜별 방문자(get_datalab_daily: 관광공사 값, 최근 날은 이 서비스 추정)를 보여 줄 것."
+COUNT_RULE = "건 결과를 '명'으로 바꿔 말하지 말 것. 사람 수가 궁금하면 날짜별 방문자(analyze_period에 날짜로: 관광공사 값, 최근 날은 이 서비스 추정)를 보여 줄 것."
 NATIONAL_RULE = "연령·성별·입지유형 결과는 '전국 기준'이라고 함께 말할 것(시군구·시도마다의 연령·성별은 없다)."
 
 NATURE = {
@@ -215,7 +215,7 @@ RULES = {
              # 0.7.1 A(11-30 TEST: ChatGPT가 10곳 중 5곳만 보이고 '11위부터'를 권함)
              "결과에 나온 곳은 줄이지 말고 다 보여 줄 것. 이어서 볼 때는 그다음 순위부터."],
     "nowcast": [COUNT_RULE, DATE_RULE,
-                "변화를 말할 때 전 주 대비만 말하지 말고 analyze_region_week로 평소 대비 판정을 함께 볼 것.",
+                "변화를 말할 때 전 주 대비만 말하지 말고 analyze_period로 평소 대비 판정을 함께 볼 것.",
                 "해마다 원값(이동 건수)을 직접 견주지 말 것(통신사 가입자 수 등 바탕이 해마다 달라짐). "
                 "해마다 비교는 각 해의 평소 대비끼리 할 것.",
                 "여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). 해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.",
@@ -451,14 +451,14 @@ def get_metadata() -> dict:
             "SK텔레콤 가입자 기준을 가중치로 전체 인구로 추정한 값이다.",
         ],
         "도구 사용 규칙": [
-            "'평소와 다른가·얼마나 늘었나'는 analyze_region_week로 판정할 것. 직접 평균을 내서 판정하지 말 것.",
+            "'평소와 다른가·얼마나 늘었나'는 analyze_period로 판정할 것. 직접 평균을 내서 판정하지 말 것.",
             "여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). 해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.",
-            "'그때 무슨 일이 있었나·언제였나'는 get_region_calendar(지역·기간), 그해 벚꽃·단풍 날짜는 get_bloom_foliage로 볼 것. "
+            "'그때 무슨 일이 있었나·언제였나'는 get_events(지역·기간), 그해 벚꽃·단풍 날짜는 get_bloom_foliage로 볼 것. "
             "둘 다 그 주 유입 판정을 함께 주므로 '그래서 사람이 많이 왔나'까지 이어서 답할 것.",
-            "공표 전 달의 생활인구는 estimate_life_pop으로만 추정할 것. 다른 통계표를 조합해 즉석에서 비율을 계산하지 말 것"
+            "공표 전 달의 생활인구는 get_population으로만 추정할 것. 다른 통계표를 조합해 즉석에서 비율을 계산하지 말 것"
             "(검증된 방법과 범위가 도구에만 들어 있다).",
             "자료가 어디까지 있는지는 get_data_status로 확인할 것.",
-            "'몇 명 왔나'는 get_datalab_daily(관광공사 하루 방문자, 최근 날은 이 서비스의 추정 범위)로 볼 것. 이동 건수('건')를 '명'으로 바꿔 말하지 말 것.",
+            "'몇 명 왔나'는 analyze_period(날짜로 — 관광공사 하루 방문자, 최근 날은 이 서비스의 추정 범위), 축제 때는 check_festival_visitors로 볼 것. 이동 건수('건')를 '명'으로 바꿔 말하지 말 것.",
             CALC_BASIS_RULE,
             "모든 답 끝에 도구 결과의 '답 끝에 적을 출처'를 적을 것. 공표 통계(이동 건수·주민등록·생활인구)와 "
             "이 서비스의 비공식 계산(판정·추정·예측)을 섞어 부르지 말 것.",
@@ -466,7 +466,7 @@ def get_metadata() -> dict:
             "'운영자에게 알릴 수 있다(report_issue)'고 한 번 안내할 것. 실제로 보내는 것은 이용자가 원할 때만.",
             "서울에서 '지금·오늘 그 장소가 붐비나'처럼 실시간·장소 단위를 물으면, 이 서비스는 시군구·주 단위라는 것을 밝히고 "
             "서울 열린데이터광장의 '서울 실시간 도시데이터'를 안내할 것. 그 자료는 지난 기록을 주지 않으므로 지난 날짜 질문에는 안내하지 말고, "
-            "지난 날의 하루 단위는 get_datalab_daily(구 단위, 약 한 달 늦게 나옴)로 볼 것.",
+            "지난 날의 하루 단위는 analyze_period에 날짜로(구 단위, 약 한 달 늦게 나옴) 볼 것.",
         ],
         "판정 방식 변경 이력": [
             "2026-11 서비스 시작: 평소 값 = 직전 8주(연휴 주 제외) 중앙값, 비교 지역(그때 고른 10곳) 몫 보정, "
@@ -531,7 +531,7 @@ def get_metadata() -> dict:
         },
         "인구감소지역 지정(생활인구 공표 대상)": {
             "안내": "'이번에 빠진 곳은?', '생활인구 대상은 몇 곳?'처럼 지정을 물으면 아래로 답할 것. 이용자가 말하는 '인구감소지역 89곳'은 "
-                    "보통 재지정 기준상 89곳(92곳에서 인구활력+ 3곳을 뺀 것)이다. 한 지역의 이력은 estimate_life_pop 결과의 '인구감소지역 지정' 칸.",
+                    "보통 재지정 기준상 89곳(92곳에서 인구활력+ 3곳을 뺀 것)이다. 한 지역의 이력은 get_population 결과의 '인구감소지역 지정' 칸.",
             **designation.SUMMARY,
         },
         "생활인구 관련 외부 연구(인용용)": {
@@ -668,7 +668,7 @@ def _movement(
     order: RankOrder = "하루 평균 유입 건수",
 ) -> dict:
     """한 지역(또는 전국)에 외부에서 들어온 이동이 주별로 어떻게 흘러왔는지와, 외부에서 가장 많이 오는 시군구 순위를 돌려준다(값은 하루 평균 이동 건수).
-    단위: [여러 주 흐름 · 이동 건수(건)]
+    (0.7.8까지 Tool 설명) 단위: [여러 주 흐름 · 이동 건수(건)]
     ① 흐름: item에 시군구·시도 이름 또는 전국 '계' — '○○시 올해 외부 유입 흐름 보여 줘'. 석 달 이상이면 달별로 먼저(한 번에 1년), 한 달을 고르면 주별로.
     ② 전국 나눠 보기: item을 비우고 category에 성별·연령·입지유형·시도 — '지난달 외부 유입은 어느 연령이 많았어?'(전국 값만, 한 달씩).
     ③ 많이 오는 곳 순위: category='시군구', item 비움 — '외부에서 가장 많이 오는 시군구는? 인구감소지역 중에서는?'(area, order로 주민 1명당 순). 10곳씩, top으로 100곳까지.
@@ -691,7 +691,7 @@ def _movement(
     if not item:
         if category == "시군구":
             if daily.paused("movement_rank"):
-                return {"error": "시군구 순위는 잠시 쉬는 중이다. 한 지역의 흐름은 item에 시군구 이름을 넣어 볼 것."}
+                return {"error": "시군구 순위는 잠시 쉬는 중이다. 한 지역의 흐름은 get_trend로 볼 것."}
             r = movement.rank(db, direction, a, b, top, rank_from, area, _pop,
                               order if order in movement.ORDERS else movement.ORDERS[0])
             if not r:
@@ -796,7 +796,7 @@ def _movement(
         if sm:
             out["기간 요약(판정 기간)"] = sm
     out["주의"] = ("값은 사람 수가 아니라 이동 건수(일평균)다. '명'으로 말하지 말 것. 여러 주를 더해 월 합계를 만들지 말 것. "
-                 "평소와 다른지 판정은 analyze_region_week로 할 것.")
+                 "평소와 다른지 판정은 analyze_period로 할 것.")
     out["출처"] = SOURCE
     if notes:
         out["연결 주의"] = notes
@@ -884,7 +884,7 @@ def _addons(r, sido, sigungu, wo, mon, hd, light=False):
 
 def analyze_region_week(sido: Sido, sigungu: Sigungu, week: Week) -> dict:
     """한 시군구의 한 주에 외부에서 들어온 이동이 평소보다 많았는지·적었는지, 얼마나 달랐는지 판정한다 — '그 주 사람 많이 왔어?', '지난주 평소보다 붐볐어?'. 그 주 날씨·공휴일·축제·행사와 이 지역의 지난 기록도 함께 준다.
-    단위: [한 주 · 이동 건수(건) · 평소 대비 판정]
+    (0.7.8까지 Tool 설명) 단위: [한 주 · 이동 건수(건) · 평소 대비 판정]
     - 평소 값은 직전 8주(연휴 주 제외) 중앙값이고, 같은 주 비교 지역의 움직임(평일 공휴일이 든 주는 이 지역의 공휴일 반응)을 빼고 판정한다.
     - 전국에서 어디가 튀었는지·한 지역이 언제 튀었는지는 find_unusual_regions, 여러 주 흐름은 get_movement, 지난 해 같은 주와 견주기는 compare_same_week, 그 기간 일정 목록은 get_region_calendar, 날짜별 사람 수는 get_datalab_daily.
     - sido·sigungu는 list_regions로 확인한 이름, week는 'YYYY.MM.N주차'."""
@@ -931,7 +931,7 @@ def _analyze_region_week(sido, sigungu, wo, light=False, P=None):
                 dl_ = safe.call("날마다 날씨", daily.daily_lines, db, st[0], mon, mon + dt.timedelta(days=6), default=[])
                 if dl_:
                     r["날마다 날씨(기상청 관측, 원인 단정 금지)"] = dl_
-        r["함께 볼 것"] = ["get_datalab_daily(그 주 날짜별 외지인 방문자(명). 관광공사 값이 아직 없는 최근 날은 이 서비스의 추정 범위)"]
+        r["함께 볼 것"] = ["analyze_period에 그 주 날짜로(날짜별 외지인 방문자(명). 관광공사 값이 아직 없는 최근 날은 이 서비스의 추정 범위)"]
         with timing.step("원자료 의심 구간"):
             sus = safe.call("원자료 의심 구간", analysis.suspect, sido, sigungu, wo)
         if sus:
@@ -1127,7 +1127,7 @@ def _compare_same_week(sido, sigungu, wo, years_back):
     if future:
         out["앞날 참고"] = ["물은 주는 아직 자료가 없다. 지난 해들 같은 주의 평소 대비·판정과 그 주에 잡힌 일을 근거로 "
                          "'~할 가능성이 있다'처럼 말하고, 예측값처럼 단정하지 말 것.",
-                         "날씨·사고 같은 돌발상황은 반영하지 못한다. 숫자 범위 예측은 하지 말 것(축제 주는 forecast_festival).",
+                         "날씨·사고 같은 돌발상황은 반영하지 못한다. 숫자 범위 예측은 하지 말 것(축제 주는 forecast에 축제 이름으로).",
                          "해마다 판정 방식(비교 지역 몫 보정·공휴일 반응 보정)이 다를 수 있으니 '견준 방식'·'판정'을 함께 볼 것."]
     return _answer(out, "judge", SOURCE, calc=True)
 
@@ -1271,7 +1271,7 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
             "이용자가 물은 것만 답할 것(날짜를 물으면 날짜만, 그때 일을 물으면 그것만). 목록을 한꺼번에 다 펼치지 말 것.",
             "'같은 시기에 있었던 일'이 곧 원인은 아니다. '같은 시기에 ○○가 있었다'로 말하고, 영향 가능성은 근거와 한계를 밝혀 말해도 된다.",
             "'이 서비스 자료에는 없음'인 주는 이 서비스가 모르는 일이 있었을 수 있다. 이용자가 원하면 웹 검색을 안내할 것.",
-            "해마다 되풀이되는 지역에서 '올해가 작년보다 많았나'를 물으면, 이동 건수를 직접 견주지 말고 compare_same_week로 "
+            "해마다 되풀이되는 지역에서 '올해가 작년보다 많았나'를 물으면, 이동 건수를 직접 견주지 말고 compare_past_years로 "
             "그 주를 불러 해마다 평소 대비 판정끼리 견줄 것.",
             rule,
         ]
@@ -1345,7 +1345,7 @@ def _unusual(week: OneWeek = "", top: Top = 10, start_week: StartWeek = "", end_
                                                                    "그 지역이 이 기간에 튄 주 전부와 같은 시기 일을 돌려줌")] = "",
                          order: UnusualOrder = "평소 등락 대비 (보정) 변화 순", rank_from: UnusualFrom = 1) -> dict:
     """전국 시군구 중 외부에서 들어온 이동이 평소와 가장 크게 달랐던 곳의 순위를 돌려준다 — '이번 주 어디가 붐볐어?', '2023년부터 사람이 가장 갑자기 몰린 지역은?', '○○군은 언제 많이 왔어?'.
-    단위: [한 주 또는 기간 · 이동 건수(건) · 전국 순위]
+    (0.7.8까지 Tool 설명) 단위: [한 주 또는 기간 · 이동 건수(건) · 전국 순위]
     - 한 주 순위: week(비우면 가장 최근 주, 'YYYY.MM.N주차'). 기간 순위: start_week·end_week(하나만 넣어도 됨) — 지역마다 가장 크게 튄 주, '많음' 이상 횟수, 해마다 같은 때 되풀이 여부. 판정은 2023년 5월 말쯤부터 되고, 기간 순위는 연휴 주를 빼고 매긴다. 한 지역이 언제 튀었는지는 sido·sigungu를 함께 넣는다.
     - order: 기본은 평소 등락 대비 순(같은 %라도 평소 등락이 작은 곳이 위). '평소 유입 대비 증감률 순'은 몇 %, '평소 유입 대비 증감 건수 순'은 하루 몇 건(큰 도시가 위) — 뒤의 둘은 보정 전 값이라 판정과 다를 수 있다.
     - 늘어난 곳·줄어든 곳 각각 10곳씩(top 최대 30). '이어서' 안내가 있으면 rank_from으로 다음 묶음을 부른다. 직접 여러 지역·여러 주를 불러 순위를 만들지 않는다. 한 지역의 한 주는 analyze_region_week."""
@@ -1738,7 +1738,7 @@ def _daily_summary(R, a, b):
 def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: str,
                       kind: Literal["외지인", "현지인", "외국인"] = "외지인") -> dict:
     """한 시군구에 날마다 외지인이 몇 명 왔는지(사람 수, 명)를 돌려준다 — '○○축제 때 사람 몇 명 왔어?', '방문객 많았어?', '지난 토요일 몇 명쯤 왔어?'.
-    단위: [하루 · 방문자(명)]
+    (0.7.8까지 Tool 설명) 단위: [하루 · 방문자(명)]
     한국관광공사 데이터랩 일별 방문자 수(통신자료)를 날마다 평소 같은 요일과 견주고, 관광공사 값이 아직 없는 최근 약 한 달은 이 서비스가 이동 자료로 추정한 범위를 이어 붙인다. 그날 날씨와 이 지역의 평소 방문 모습(주말·평일, 장날 등)도 함께 준다.
     - kind: 기본 '외지인'(그 지역에 살지 않고 출퇴근·통학도 하지 않는 방문자). '외국인'은 외국인 방문자. '현지인'은 그 지역 상주자라 방문 지표가 아니다.
     - start_date·end_date: YYYY-MM-DD. 날짜별 값은 한 번에 한 달(31일)씩, 더 긴 기간은 최근 한 달과 기간 요약을 준다.
@@ -1984,6 +1984,158 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
                    "지역별 방문자 수(통신자료 기반 추정) / " + SOURCE.removeprefix("출처: "), calc=True)
 
 
+_ADJ = {"key": None, "map": {}}
+
+
+def _adjacent(sido, sigungu):
+    """땅으로 맞닿은 시군구(region_adjacent.csv, 시군구법정경계 — 맞닿은 길이 긴 순). 코드는 region_map 주민등록 코드로 이름을 찾음."""
+    key = analysis.latest_week(db)
+    if _ADJ["key"] != key:
+        import csv
+        by_code = {}
+        for sd, sg, codes_ in db.execute("SELECT sido, sigungu, reg_pop FROM region_map"):
+            for c in (codes_ or "").split(","):
+                if c:
+                    by_code[c.strip()] = analysis.current_name(db, sd, sg)
+        m = {}
+        with open(Path(__file__).with_name("region_adjacent.csv"), encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                a = next((by_code[c] for c in r["code1"].split("/") if c in by_code), None)
+                b = next((by_code[c] for c in r["code2"].split("/") if c in by_code), None)
+                if a and b:
+                    n = float(r["shared_len"] or 0)
+                    m.setdefault(analysis.canon(*a), []).append((n, b))
+                    m.setdefault(analysis.canon(*b), []).append((n, a))
+        _ADJ.update(key=key, map={k: [x for _, x in sorted(v, key=lambda t: -t[0])] for k, v in m.items()})
+    return _ADJ["map"].get(analysis.canon(sido, sigungu), [])
+
+
+def _region_row(sido, sigungu, weeks, a, b):
+    """compare_regions 한 줄: 기간 주마다 평소 대비 판정(판정 표) + 관광공사 하루 평균 외지인."""
+    sd, sg = analysis.current_name(db, sido, sigungu)
+    row = {"지역": f"{sd} {sg}"}
+    tb = safe.call("판정 표(견주기)", analysis.period_table, db, default={}) or {}
+    ws = [w for w in (tb.get(analysis.canon(sido, sigungu)) or {}).get("weeks", []) if w["wo"] in weeks]
+    if ws:
+        row["주마다 평소 대비"] = [{"날짜": analysis.date_ko(w["wo"]), "평소 유입 대비 증감률(%)": analysis._pct(w["dev"]),
+                                "보정한 증감률(%)": analysis._pct(w["final"]), "판정": w["verdict"]} for w in ws]
+        if len(ws) > 1:
+            row["기간 평균 평소 대비(%)"] = analysis._pct(sum(w["dev"] for w in ws) / len(ws))
+    else:
+        row["주마다 평소 대비"] = "판정 없음(자료가 없거나 판정할 수 없는 주)"
+    cs = safe.call("데이터랩 코드(견주기)", daily.codes, db, sido, sigungu, default=[])
+    vis = safe.call("방문자(견주기)", daily.visitors, db, cs, 2, a, b, default={}) if cs else {}
+    if vis:
+        row["하루 평균 외지인(관광공사, 명)"] = round(sum(vis.values()) / len(vis))
+        row["외지인 값이 있는 날"] = f"{len(vis)}일"
+    pop = _pop(sido, sigungu)
+    if pop:
+        row["주민등록인구+등록외국인(명)"] = round(pop)
+    return row
+
+
+@mcp.tool(annotations=READ_ONLY)
+def compare_regions(period: Period,
+                    regions: Annotated[list[str], Field(description="견줄 지역들 '시도 시군구'(예: ['강원특별자치도 강릉시', "
+                                                                    "'강원특별자치도 속초시']). 지역 하나에 group을 줘도 됨")] = [],
+                    group: Annotated[Literal["", "인근", "비슷한"], Field(description="지역 하나를 넣고 묶음으로 견줄 때: '인근'(땅으로 "
+                                                                                  "맞닿은 시군구) 또는 '비슷한'(인구 규모가 비슷한 지역)")] = "") -> dict:
+    """두 지역 이상을 같은 기간에 나란히 견줌: 각자 평소보다 얼마나 많았는지와 외지인 수 — "강릉이랑 속초 어디가 더 붐볐어?", "옆 군이랑 비교하면?", "비슷한 지역들보다 많이 와?", "○○ 주변 군들이랑 견주면?".
+    단위: [기간 · 주마다 평소 대비 판정(이동 건수 기준) + 하루 평균 외지인(관광공사, 명)]
+    - 지역마다 '평소 대비'는 그 지역 자신의 평소와 견준 것이다. 지역끼리 크기는 외지인 수로, 변화는 평소 대비로 견준다.
+    - 한 번에 8주·10곳까지. 전국에서 고르는 순위는 rank_regions."""
+    p = _period(period)
+    if "error" in p:
+        return {"error": p["error"]}
+    weeks = p["주차"]
+    if len(weeks) > 8:
+        return {"error": f"'{p['이름']}'은 {len(weeks)}주라 길다. 8주 안으로 나눠 물을 것(긴 흐름은 get_trend로 지역마다)."}
+    names = []
+    for x in regions or []:
+        sd, _, sg = str(x).strip().partition(" ")
+        if not sg:
+            return {"error": f"'{x}'는 '시도 시군구'로 넣을 것(list_regions로 확인한 이름)."}
+        names.append((sd, sg))
+    if not names:
+        return {"error": "regions에 지역을 넣을 것(지역 하나면 group도)."}
+    if group:
+        if len(names) != 1:
+            return {"error": "group은 지역 하나와 함께 쓴다."}
+        me = names[0]
+        others = _adjacent(*me) if group == "인근" else [analysis.current_name(db, a, b)
+                                                         for a, b in analysis.PEERS.get(analysis.canon(*me), [])]
+        if not others:
+            return {"error": "이 지역은 땅으로 맞닿은 시군구가 자료에 없다(섬·바다로 갈린 곳)." if group == "인근" else
+                             "이 지역의 비슷한 지역 목록이 없다."}
+        names = [me] + others[:9]
+    if len(names) < 2:
+        return {"error": "견줄 지역이 둘 이상이어야 한다."}
+    names = names[:10]
+    for sd, sg in names:
+        if not analysis.series(db, sd, sg):
+            return {"error": f"'{sd} {sg}'를 찾지 못함. list_regions로 이름을 확인할 것."}
+    rows = [_region_row(sd, sg, set(weeks), p["시작"], p["끝"]) for sd, sg in names]
+    out = {"기간": f"{p['이름']}({p['시작']}–{p['끝']})", "묶음": {"인근": "땅으로 맞닿은 시군구(맞닿은 길이 긴 순)",
+                                                                "비슷한": analysis.PEER_BASIS}.get(group, "물은 지역들"),
+           "지역별": rows,
+           "읽는 법": "'평소 대비'는 지역마다 그 지역 평소(직전 8주)와 견준 변화라, 큰 지역과 작은 지역도 같은 잣대로 견줄 수 있다. "
+                   "'하루 평균 외지인'은 관광공사 사람 수(명)라 규모를 견줄 때 쓴다. 이동 건수(건)와 사람 수(명)를 섞지 말 것.",
+           "주의": ["외지인 수는 관광공사 값이 있는 날만의 평균이다(약 한 달 늦게 나옴).",
+                  "원인은 이 결과로 단정하지 말 것. 그때 있었던 일은 get_events로 지역마다."]}
+    return _answer(out, "rank", SOURCE + " / 날짜별 방문자: 한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정)", calc=True)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def describe_region(sido: Sido, sigungu: Sigungu) -> dict:
+    """한 지역의 평소 모습: 인구에 비해 외지인이 얼마나 오는 곳인지, 계절·명절에 어떻게 달라지는지, 출퇴근 비중, 평소 하루 외지인 수 — "○○은 어떤 곳이야?", "하루에 보통 외지인 얼마나 와?", "평소에 외지인 많이 와?", "보통 언제 붐벼?".
+    단위: [최근 자료 · 외부 유입 강도(배) · 하루 외지인(관광공사, 명) · 달마다 평소 대비(%)]
+    - 정해진 기간이 어땠는지는 analyze_period, 지역끼리 견주기는 compare_regions."""
+    if not analysis.series(db, sido, sigungu):
+        return {"error": "지역을 찾지 못함. list_regions로 시도·시군구 이름을 확인할 것."}
+    sd, sg = analysis.current_name(db, sido, sigungu)
+    out = {"지역": f"{sd} {sg}"}
+    with timing.step("지역 성격"):
+        prof = _profile(sido, sigungu)
+    if prof:
+        out["지역 성격"] = prof
+    cs = safe.call("데이터랩 코드(지역 모습)", daily.codes, db, sido, sigungu, default=[])
+    vis = safe.call("방문자(지역 모습)", daily.visitors, db, cs, 2, default={}) if cs else {}
+    if vis:
+        last = max(vis)
+        yr = {d: v for d, v in vis.items() if d > last - dt.timedelta(days=365)}
+        wk = [v for d, v in yr.items() if d.weekday() < 5]
+        we = [v for d, v in yr.items() if d.weekday() >= 5]
+        out["평소 하루 외지인(관광공사, 최근 1년)"] = {
+            "기간": f"{min(yr)}–{last}", "하루 평균(명)": round(sum(yr.values()) / len(yr)),
+            **({"평일 하루 평균(명)": round(sum(wk) / len(wk))} if wk else {}),
+            **({"주말 하루 평균(명)": round(sum(we) / len(we))} if we else {})}
+    look = _visit_look(sido, sigungu)
+    if look:
+        out["이 지역 평소 방문 모습"] = look
+    tb = safe.call("판정 표(지역 모습)", analysis.period_table, db, default={}) or {}
+    ws = (tb.get(analysis.canon(sido, sigungu)) or {}).get("weeks", [])
+    if ws:
+        from statistics import median as _med
+        by_m = {}
+        for w in ws:
+            if w.get("dev") is not None and not w.get("hol"):
+                by_m.setdefault((w["wo"] // 10) % 100, []).append(w["dev"])
+        if by_m:
+            out["달마다 평소 대비(%, 주차 이름의 달, 연휴 주 뺌)"] = {f"{m}월": analysis._pct(_med(v)) for m, v in sorted(by_m.items())}
+        hol = analysis.holidays(db)
+        lunar = [w for w in ws if (hol.get(w["wo"]) or (0, 0, ""))[1] > 0 and w.get("dev") is not None]
+        if lunar:
+            out["설·추석 주 평소 대비(%)"] = [f"{analysis.date_ko(w['wo'])} {(hol[w['wo']][2] or '')}: "
+                                         f"{analysis._pct(w['dev']):+.1f}% {w['verdict']}" for w in lunar[-6:]]
+        strong = analysis._strong(ws, True)
+        if strong:
+            out["평소보다 많았던 때가 되풀이되는지"] = ("있음(서로 다른 두 해 이상 같은 때 '많음' 이상)"
+                                       if analysis.repeats([w["wo"] for w in strong]) else "없음")
+    out["읽는 법"] = ("'달마다 평소 대비'는 그 달 주들이 직전 8주 평소보다 보통 몇 % 달랐는지의 가운데값이다(여러 해). "
+                   "'외부 유입 강도'는 이동 건수, '하루 외지인'은 관광공사 사람 수라 섞지 말 것.")
+    return _answer(out, "judge", SOURCE + " / 날짜별 방문자: 한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정)", calc=True)
+
+
 @mcp.tool(annotations=SENDS)
 def report_issue(message: str,
                  kind: Literal["값이 이상함", "설명이 틀림", "작동 오류", "자료 추가 요청", "제안", "기타"] = "기타",
@@ -2023,7 +2175,7 @@ def get_bloom_foliage(year: int, kind: str) -> dict:
     """그해 전국 벚꽃(개화·만발)이나 단풍(첫 단풍·절정) 관측일(기상청 계절관측)을 돌려주고, 유입 효과가 확인된 명소는 그 주 외부 유입 판정과 지난 기록도 함께 준다 — '올해 진해 벚꽃 만발 언제였어? 그때 사람 많았어?', '내장산 단풍 절정 때 붐볐어?'.
     단위: [그해 · 벚꽃·단풍 관측일(날짜)]
     - kind는 '벚꽃' 또는 '단풍'. 관측이 끝난 날짜만 있다(예보 없음). 없는 해는 기상청 날씨누리 '봄꽃·단풍'을 안내한다.
-    - 그 달 그 지역 일정 전체는 get_region_calendar."""
+    - 그 달 그 지역 일정 전체는 get_events."""
     r = regioncal.bloom_foliage(db, year, kind)
     return _answer(r, "calendar", "기상청 기상자료개방포털 계절관측 / " + SOURCE.removeprefix("출처: "), calc=True)
 

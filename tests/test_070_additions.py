@@ -25,15 +25,15 @@ assert "의견 보내기" not in d and "개발자에게 전달해 드릴까요?"
 
 src = (ROOT / "server.py").read_text(encoding="utf-8")
 # ③ Tool 설명 단위 줄(0.7.2부터 첫 문장 다음 줄 '단위: …')
-for tag in ("[한 주 · 이동 건수(건) · 평소 대비 판정]", "[한 주를 해마다 · 이동 건수(건) · 평소 대비 %끼리 비교]",
-            "[한 주 또는 기간 · 이동 건수(건) · 전국 순위]", "[여러 주 흐름 · 이동 건수(건)]", "[하루 · 방문자(명)]",
-            "[주별 · 일정 목록 + 그 주 이동 건수(건)]", "[축제 주 · 이동 건수(건) 상승률(%) 예측 · 방문자 수 예측 아님]",
+for tag in ("[한 주는 이동 건수(건)·평소 대비 판정 / 날짜는 방문자(명)·평소 같은 요일 대비]", "[그 때를 해마다 · 평소 대비 %끼리 비교]",
+            "[한 주 또는 기간 · 이동 건수(건) · 전국 순위]", "[여러 주 흐름 · 하루 평균 이동 건수(건)]",
+            "[주별 · 일정 목록 + 그 주 이동 건수(건)]", "[축제 주 · 이동 건수(건) 상승률(%) 참고 범위 · 방문자 수 예측 아님]",
             "[달 · 생활인구 참고 추정(명) · 주민등록인구·등록외국인 공표 값]", "[그해 · 벚꽃·단풍 관측일(날짜)]"):
     assert src.count("    단위: " + tag + "\n") == 1, tag
 # ④ '–' 규칙(결과 속), ⑤ 안내 문장
 assert "범위·기간은 '~' 대신 '–'로 쓸 것(예: 7월 25일–8월 10일)" in src
 assert "'지난주'·'최근'·'지난 주말'처럼 물었으면 가장 최근 일주일" in src
-assert "get_datalab_daily로 그 날짜의 하루 방문자를 보여 줄 것" in (ROOT / "festival.py").read_text(encoding="utf-8")
+assert "check_festival_visitors로 그 회차의 날짜별 방문자를 보여 줄 것" in (ROOT / "festival.py").read_text(encoding="utf-8")
 
 # ⑥-2 한 주 분석도 같은 안내(analysis.analyze, 2026-11-29 덧붙임)
 import analysis
@@ -46,7 +46,7 @@ assert "291,014건" in e and "자료가 없다고 말하지 말 것" in e, e
 lp = (ROOT / "lifepop.py").read_text(encoding="utf-8")
 assert lp.count("생활인구는 주민등록 주소를 집으로 보고") == 0   # 0.7.1: '답할 때 지킬 것'으로 옮김
 assert src.count("생활인구는 주민등록 주소를 집으로 보고") == 1
-assert "2023년 6월쯤" not in src and src.count("2023년 5월 말쯤") == 4
+assert "2023년 6월쯤" not in src and src.count("2023년 5월 말쯤") == 6   # 0.8.0: rank_regions·find_peak_periods 설명에 둘 더
 
 # ⑨ 생활인구 규칙: 가운데 값 하나로 줄이지 말 것 ⑩ 축제 배수 칸 이름 ⑪ 사이트 11/14 줄 ⑫ 지난 24시간 이용 요약
 assert "가운데 값 하나(예: '약 5.32만 명')로 줄여 말하지 말 것" in src
