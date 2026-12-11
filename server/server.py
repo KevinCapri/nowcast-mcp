@@ -494,6 +494,11 @@ def get_metadata() -> dict:
             "최종 변화(%) → 보정한 증감률(%), 평소 출렁임(%) → 평소 등락(%), 비교군 대비 변화(%) → (비교 지역 몫 뺀) 보정한 증감률(%), "
             "공휴일 보정(%) → 이 지역 공휴일 반응(%), 비슷한 지역 10곳의 같은 주 변화(%) → 같은 주 비교 지역 증감률(%), "
             "관외 유입(일평균 건수) → 그 주 하루 평균 유입 건수, 평소 값 → 평소 하루 평균 유입 건수. '비슷한 지역'·'비교군'은 '비교 지역'으로 부름.",
+            "2026-12 Tool을 13개에서 17개로 다시 나눔(판정·숫자는 그대로). 옛 이름 → 새 이름: analyze_region_week·get_datalab_daily → analyze_period, "
+            "find_unusual_regions → rank_regions(순위)·find_peak_periods(한 지역이 튄 주), get_movement → get_trend(흐름)·get_national_breakdown(전국 나눠 보기)·"
+            "rank_regions(많이 오는 곳 순위), compare_same_week → compare_past_years, estimate_life_pop → get_population, forecast_festival → forecast(앞날)·"
+            "check_festival_visitors(지난 회차), get_region_calendar → get_events. 새로 생김: check_festival_visitors·compare_regions·describe_region. "
+            "빠짐: 빠져나간 이동(유출) 조회.",
             "판정 방식이 바뀌면 이 목록에 날짜와 함께 적는다. 예전에 인용된 판정과 지금 판정이 다르면 이 이력과 원자료 소급 수정을 먼저 의심할 것.",
         ],
         "함께 보여 주는 일정과 검증(2026-11)": {
