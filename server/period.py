@@ -63,8 +63,23 @@ def weeks_of(start, end):
     return out
 
 
-def _span(kind, name, start, end, anchor=None):
-    return {"종류": kind, "이름": name, "시작": start, "끝": end, "주차": weeks_of(start, end), "기준일": anchor}
+def weeks_thu(start, end):
+    """달·연도처럼 달력 단위 기간: 그 주 목요일이 기간 안에 드는 주만(주차 이름의 달과 같은 규칙). 앞뒤에 하루 이틀만 걸친 주는 뺀다."""
+    if start.day == 1 and (end + dt.timedelta(days=1)).day == 1:     # 달·연도: 주차 이름의 달로
+        lo, hi = (start.year, start.month), (end.year, end.month)
+        out = [w for w in weeks_of(start, end) if lo <= (w // 1000, (w // 10) % 100) <= hi]
+    else:                                                          # 계절·철: 목요일이 기간 안에 드는 주
+        out, d = [], start
+        while d <= end:
+            if d.weekday() == 3:
+                out.append(codes.week_order(d))
+            d += dt.timedelta(days=1)
+    return out or weeks_of(start, end)
+
+
+def _span(kind, name, start, end, anchor=None, thu=False):
+    return {"종류": kind, "이름": name, "시작": start, "끝": end,
+            "주차": weeks_thu(start, end) if thu else weeks_of(start, end), "기준일": anchor, **({"_thu": True} if thu else {})}
 
 
 def _date(s):
@@ -166,7 +181,7 @@ def resolve(text, db, today=None, key=None):
         if wb and "error" not in wa and "error" not in wb:          # 주차·달·명절 등 무엇끼리든 '앞의 시작 ~ 뒤의 끝'
             if wa["시작"] > wb["끝"]:
                 return {"error": f"'{s}'의 시작이 끝보다 늦다."}
-            return _span("기간", f"{wa['이름']}–{wb['이름']}", wa["시작"], wb["끝"])
+            return _span("기간", f"{wa['이름']}–{wb['이름']}", wa["시작"], wb["끝"], thu=bool(wa.get("_thu") and wb.get("_thu")))
         da, db_ = _date(a), _date(b)
         if da and db_ and da <= db_:
             return _span("기간", f"{da}–{db_}", da, db_)
@@ -176,12 +191,12 @@ def resolve(text, db, today=None, key=None):
     m = re.fullmatch(r"(\d{4})\s*년?", t)
     if m:
         y = int(m[1])
-        return _span("기간", f"{y}년", dt.date(y, 1, 1), dt.date(y, 12, 31))
+        return _span("기간", f"{y}년", dt.date(y, 1, 1), dt.date(y, 12, 31), thu=True)
     m = re.fullmatch(r"(\d{4})\s*[-./년]\s*(\d{1,2})\s*월?", t)
     if m and 1 <= int(m[2]) <= 12:
         y, mo = int(m[1]), int(m[2])
         e = (dt.date(y + (mo == 12), mo % 12 + 1, 1) - dt.timedelta(days=1))
-        return _span("달", f"{y}-{mo:02d}", dt.date(y, mo, 1), e)
+        return _span("달", f"{y}-{mo:02d}", dt.date(y, mo, 1), e, thu=True)
     compact = re.sub(r"\s+", "", t)
     days = {"오늘": 0, "어제": -1, "그제": -2, "그저께": -2}
     if compact in days:
@@ -195,16 +210,16 @@ def resolve(text, db, today=None, key=None):
     if compact == "다음달":
         s0 = (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
         e = (dt.date(s0.year + (s0.month == 12), s0.month % 12 + 1, 1) - dt.timedelta(days=1))
-        return _span("달", f"{s0.year}-{s0.month:02d}", s0, e)
+        return _span("달", f"{s0.year}-{s0.month:02d}", s0, e, thu=True)
     if compact in ("지난달", "저번달", "이번달"):
         base = today.replace(day=1) - (dt.timedelta(days=1) if compact != "이번달" else dt.timedelta(0))
         s0 = base.replace(day=1)
         e = (dt.date(s0.year + (s0.month == 12), s0.month % 12 + 1, 1) - dt.timedelta(days=1))
-        return _span("달", f"{s0.year}-{s0.month:02d}", s0, e)
+        return _span("달", f"{s0.year}-{s0.month:02d}", s0, e, thu=True)
     year, rest = _year_hint(t, today)
     word = re.sub(r"\s+", "", rest)
     if year is not None and not word:                  # '올해'·'작년'만
-        return _span("기간", f"{year}년", dt.date(year, 1, 1), dt.date(year, 12, 31))
+        return _span("기간", f"{year}년", dt.date(year, 1, 1), dt.date(year, 12, 31), thu=True)
     for w in ("연휴", "명절", "당일", "기간", "때"):
         word = word.replace(w, "") if word.replace(w, "") else word
     cal = None
@@ -216,7 +231,7 @@ def resolve(text, db, today=None, key=None):
         return {"error": f"'{s}'의 날짜를 달력에서 찾지 못했다(공휴일 자료가 있는 해인지 확인)."}
     if word in SEASONS:
         a, b = _season(word, year, today)
-        return _span("계절", f"{a.year} {word}", a, b)
+        return _span("계절", f"{a.year} {word}", a, b, thu=True)
     return {"error": f"기간 '{s}' — 읽지 못했다. 날짜('2025-10-03'), 날짜 범위('2025-10-03~2025-10-09'), 주차('2025.10.1주차'), "
                      f"달('2025-10'), 명절·공휴일('2025 추석', '광복절'), 계절·철('2025 단풍철', '휴가철') 중 하나로."}
 

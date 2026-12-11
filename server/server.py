@@ -1913,9 +1913,13 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
         notes.append(f"{daily.date_ko(end_avail)}까지만 있어요(그 뒤는 아직 자료가 없음).")
     # 한 번에 한 달
     show_a = max(full_a, full_b - dt.timedelta(days=daily.MAX_DAYS - 1))
+    if (full_b + dt.timedelta(days=1)).day == 1:      # 0.8.0: 달 끝까지면 달력의 달로 나눔(31일씩이면 '8월 31일–9월 30일'처럼 어긋남)
+        show_a = max(full_a, full_b.replace(day=1))
     if show_a > full_a:
         prev_b = show_a - dt.timedelta(days=1)
         prev_a = max(full_a, prev_b - dt.timedelta(days=daily.MAX_DAYS - 1))
+        if show_a.day == 1:
+            prev_a = max(full_a, prev_b.replace(day=1))
         out["한 번에 보여 주는 길이"] = (f"자료가 많아서 날짜별 값은 한 번에 한 달(31일)씩만 보여 드려요. {show_a.year}년 {daily.date_ko(show_a)}–"
                                 f"{daily.date_ko(full_b)}을 먼저 보여 드렸어요. 이어서 {prev_a.year}년 {daily.date_ko(prev_a)}–{daily.date_ko(prev_b)}을 "
                                 f"보여 드릴까요?(이용자에게 이렇게 물을 것)")
