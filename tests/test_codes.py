@@ -131,5 +131,21 @@ class CalendarTest(unittest.TestCase):
         self.assertEqual(cal["2025-10-06"][2], 202510)
 
 
+
+class SourceTest(unittest.TestCase):
+    def test_rows_and_notes(self):
+        import json
+        st = [("나우캐스트 인구이동(유입)", "주 단위", "2026.11.4주차", "2026-12-10T21:20:34+09:00", 0),
+              ("새 자료(설명 없음)", "월", "202611", "2026-12-01", 1)]
+        manual = json.loads(codes.MANUAL_JSON.read_text(encoding="utf-8"))
+        rows = codes.source_rows(st, {"나우캐스트 인구이동(유입)": "2026.11.4주차"}, codes.load_notes(), manual)
+        d = {r[0]: dict(zip(codes.SOURCE_COLS, r)) for r in rows}
+        self.assertIn("군위", d["나우캐스트 인구이동(유입)"]["breaks"])
+        self.assertEqual(d["새 자료(설명 없음)"]["last_failed"], 1)
+        self.assertEqual(d["새 자료(설명 없음)"]["region_level"], "")
+        self.assertEqual(sum(1 for r in rows if r[1] == "손"), len(manual))
+        self.assertTrue(all(r[1] in ("자동", "손") for r in rows))
+
+
 if __name__ == "__main__":
     unittest.main()

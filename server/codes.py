@@ -10,6 +10,8 @@ region_map(받기가 만드는 지역 연결표)과 region_lineage.csv(행정구
   '시' 층(일반구를 가진 시)은 구 코드의 끝자리를 0으로 한 코드(수원 41111 → 41110), 시도는 앞 두 자리 + 000, 전국은 00000.
 - C1a region_lineage: 옛 지역 → 새 지역, 날짜, 종류(나뉨·합침·소속 바뀜·시도 이름 바뀜). 긴 흐름이 끊기지 않게 잇는 데 씀.
 - C2 region_name: 부르는 이름 → region_id(같은 이름이 여러 곳이면 여러 줄, 모호 표시).
+- C4 source: 자료 하나 = 단위·최신·들어온 날·받은 시각·실패 여부(받기가 쓰는 source_status·source_arrived) +
+  지역 단위·단절 구간·'외국인' 뜻(source_notes.csv, 손으로) + 손 자료의 출처·다음 갱신(manual_sources.json).
 - C3 calendar: 날짜 하루 = 나우캐스트 주차·달·요일·주말·공휴일 이름·연휴(주말·공휴일이 사흘 넘게 이어진 묶음).
 
 나우캐스트는 개편을 주 경계로 끊는다(부천 일반구는 2024-01-01 설치인데 2024.02.1주차부터). 날짜 기간은 lineage의 날짜,
@@ -21,6 +23,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LINEAGE_CSV = HERE / "region_lineage.csv"
+NOTES_CSV = HERE / "source_notes.csv"
+MANUAL_JSON = HERE / "manual_sources.json"
 NATION = "00000"
 LEVELS = ("전국", "시도", "시", "시군구")
 SIDO_SHORT = {
@@ -198,3 +202,41 @@ def build_calendar(con):
     con.executemany("INSERT INTO calendar VALUES(?,?,?,?,?,?,?,?)", cal)
     con.execute("CREATE INDEX calendar_w ON calendar(week_order)")
     return len(cal)
+
+
+# ---------- C4 자료 설명 ----------
+SOURCE_COLS = ("name", "kind", "unit", "latest", "arrived", "fetched_ok", "last_failed",
+               "region_level", "breaks", "foreigner", "publisher", "next_update")
+
+
+def source_rows(status, arrived, notes, manual):
+    """status: [(name, unit, latest, fetched_ok, last_failed)] / arrived: {name: arrived} /
+    notes: {name: {region_level, breaks, foreigner}} / manual: manual_sources.json 목록. 자동 자료 먼저, 손 자료 뒤."""
+    out = []
+    for name, unit, latest, ok, failed in status:
+        n = notes.get(name, {})
+        out.append((name, "자동", unit, latest, arrived.get(name), ok, int(failed or 0),
+                    n.get("region_level", ""), n.get("breaks", ""), n.get("foreigner", ""), "", ""))
+    for m in manual:
+        out.append((m["자료"], "손", "", m.get("받은 날", ""), m.get("받은 날", ""), "", 0, "", "", "",
+                    m.get("출처", ""), m.get("다음 갱신", "")))
+    return out
+
+
+def load_notes(path=NOTES_CSV):
+    with open(path, encoding="utf-8") as f:
+        return {r["name"]: r for r in csv.DictReader(f)}
+
+
+def build_source(con):
+    import json
+    status = con.execute("SELECT name, unit, latest, fetched_ok, last_failed FROM source_status").fetchall()
+    try:
+        arrived = dict(con.execute("SELECT name, arrived FROM source_arrived").fetchall())
+    except Exception:  # noqa: BLE001 — 옛 DB엔 없음
+        arrived = {}
+    manual = json.loads(MANUAL_JSON.read_text(encoding="utf-8"))
+    rows = source_rows(status, arrived, load_notes(), manual)
+    con.execute(f"CREATE TABLE source({', '.join(SOURCE_COLS)})")
+    con.executemany(f"INSERT INTO source VALUES({','.join('?' * len(SOURCE_COLS))})", rows)
+    return len(rows)
