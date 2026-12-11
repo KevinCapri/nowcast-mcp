@@ -1528,6 +1528,8 @@ def get_national_breakdown(period: Annotated[str, Field(description="기간(날�
         if isinstance(a, dict):
             return a
         sw, ew = a[0], a[1]
+        if _order(sw) > (analysis.latest_inflow_week(db) or 0):
+            return {"error": f"아직 자료가 없는 기간이다(이동 자료는 {_label(analysis.latest_inflow_week(db))}까지)."}
     else:
         w = _label(analysis.latest_inflow_week(db))
         sw = ew = w
@@ -1607,6 +1609,11 @@ def find_peak_periods(sido: Sido, sigungu: Sigungu,
     if isinstance(wb, dict):
         return wb
     sw, ew, _ = wb
+    if period and basis == "평소 대비":
+        p0 = _period(period)
+        if "error" not in p0 and p0.get("종류") == "명절":
+            return {"error": f"'{p0['이름']}'처럼 설·추석 연휴 주는 '몰린 때 찾기'에서 빼는 주라 고를 수 없다(연휴 주는 판정이 흔들림). "
+                             "그때가 평소보다 많았는지는 analyze_period, 해마다 견주기는 compare_past_years로."}
     if basis == "규모":
         return _peak_by_size(sido, sigungu, sw, ew, top)
     return _unusual(top=top, start_week=sw, end_week=ew, sido=sido, sigungu=sigungu, order=order, rank_from=rank_from)
@@ -2198,6 +2205,9 @@ def compare_regions(period: Period,
     p = _period(period)
     if "error" in p:
         return {"error": p["error"]}
+    import kst
+    if p["시작"] > kst.today():
+        return {"error": f"'{p['이름']}': 아직 오지 않은 때다(지난 기간만). 앞날은 forecast_period로 지역마다."}
     weeks = p["주차"]
     if len(weeks) > 8:
         return {"error": f"'{p['이름']}'은 {len(weeks)}주라 길다. 8주 안으로 나눠 물을 것(긴 흐름은 get_trend로 지역마다)."}
@@ -2311,6 +2321,9 @@ def get_events(sido: Sido, sigungu: Sigungu, period: Period) -> dict:
     p = _period(period)
     if "error" in p:
         return {"error": p["error"]}
+    import kst
+    if p["시작"] > kst.today():
+        return {"error": f"'{p['이름']}': 아직 오지 않은 때다(지난 기간만). 다가올 때 잡힌 일정과 지난해 같은 때는 forecast_period로."}
     if p["종류"] == "달":
         start, end = p["이름"], ""
     elif p["종류"] in ("날", "주", "공휴일"):
