@@ -226,3 +226,4 @@ data/*
 *.xlsx
 *.csv.gz
 *.pkl
+server/deployed_at.txt

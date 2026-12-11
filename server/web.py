@@ -346,10 +346,14 @@ async def api_status(request: Request):
 
 
 async def api_version(request: Request):
-    """사이트 '연결 주소' 아래 '최신 버전' 표시용(2026-11-17). 서버 VERSION·TOOLS_CHANGED를 그대로 줌."""
+    """사이트 '연결 주소' 아래 '최신 버전' 표시용(2026-11-17). 서버 VERSION·TOOLS_CHANGED, 배포한 날(배포 때 적는 파일)."""
     try:
         import server as S
-        return _json({"버전": S.VERSION, "날짜": S.TOOLS_CHANGED})
+        out = {"버전": S.VERSION, "날짜": S.TOOLS_CHANGED}
+        f = STATIC.parent / "deployed_at.txt"
+        if f.exists():
+            out["배포"] = f.read_text(encoding="utf-8").strip()[:10]
+        return _json(out)
     except Exception:
         return _json({}, 500)
 
