@@ -240,6 +240,13 @@ def bloom_foliage(db, year, kind):
         if v[0] == kind:
             link.setdefault((v[2], v[3]), []).append((sd, sg, v[1], v[4]))
     groups = []
+    memo, P_of = {}, {}   # 0.8.0 속도(결과 그대로): 공휴일·비교 지역 흐름은 명소끼리 나눠 쓰고, 같은 시군구는 한 번만 준비
+
+    def prep(sd, sg):
+        if (sd, sg) not in P_of:
+            with timing.step("명소 판정 재료"):
+                P_of[(sd, sg)] = safe.call("명소 유입", A.prepare, db, sd, sg, memo)
+        return P_of[(sd, sg)]
     for grp, steps in KIND[kind]:
         rows = []
         for stn in sorted({k[1] for k in D if k[0] == grp and k[3] == year}):
@@ -255,7 +262,7 @@ def bloom_foliage(db, year, kind):
                 if not d:
                     continue
                 mon = d - dt.timedelta(days=d.weekday())
-                P = safe.call("명소 유입", A.prepare, db, sd, sg)
+                P = prep(sd, sg)
                 wo = next((w for w in (P or {}).get("me", {}) if A.week_dates(w)[:10] == mon.isoformat()), None)
                 fest = [f"{x['축제']}({x['계획 기간']})" for x in
                         (safe.call("명소 같은 주 축제", festival.in_week, sd, sg, mon, default=[]) or [])]
