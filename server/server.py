@@ -1200,6 +1200,8 @@ def _order_line(order):
 def _more_line(start, top, n):
     """순위는 10개씩, 끝에 이어 보기(0.7.0 A1①)."""
     nxt = start + top
+    if start > n:                                   # rank_from이 끝을 넘으면 빈 목록 대신 몇 위까지 있는지
+        return {"이어서": f"{n}위까지라 {start}위부터는 없다(rank_from을 {n}보다 작게)."}
     if n < nxt:
         return {}
     return {"이어서": f"{nxt}–{min(n, nxt + top - 1)}위를 이어서 보여 드릴까요? (rank_from={nxt}로 다시 부를 것. 답 끝에 이용자에게 바로 물을 것)"}
@@ -1263,7 +1265,7 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
             return {"error": "지역을 찾지 못했거나 판정한 주가 없다. list_regions로 시도·시군구 이름을 확인할 것."}
         ws = [w for w in r["weeks"] if lo <= w["wo"] <= hi]
         hd, hol = _hol_day_set(), analysis.holidays(db)
-        out = {**head, "지역": f"{r['sido']} {r['sigungu']}"}
+        out = {**head, "지역": f"{r['sido']} {r['sigungu']}", "보여 주는 순서": f"'{order}'(판정이 센 주부터)" if order == analysis.ORDERS[0] else f"'{order}'"}
         if ws and (ws[0]["wo"] > lo or ws[-1]["wo"] < hi):
             out["이 지역 판정한 기간"] = f"{analysis.label(ws[0]['wo'])} – {analysis.label(ws[-1]['wo'])}"
         rw = analysis.new_start(r["sido"], r["sigungu"])
@@ -1273,6 +1275,17 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
                               (False, "평소보다 적었던 주('적음' 이하)", "'적음' 이하 횟수")):
             hit = [w for w in ws if analysis.real_dir(w["ratio"], w["dev"])
                    and (w["ratio"] > analysis.STRONG if up else w["ratio"] < -analysis.STRONG)]
+            # 0.8.0: find_peak_periods의 order·top·rank_from대로(전에는 기간 안 전부를 날짜순으로)
+            okey = {analysis.ORDERS[1]: lambda w: w["dev"], analysis.ORDERS[2]: analysis.week_delta}.get(order, lambda w: w["ratio"])
+            hit = sorted(hit, key=okey, reverse=up)
+            first = max(1, int(rank_from or 1))
+            inc = "(연휴 주 포함)" if any(w.get("hol") for w in hit) else ""
+            n_hit, hit = len(hit), hit[first - 1:first - 1 + max(1, min(int(top or 10), 30))]
+            if first - 1 + len(hit) < n_hit:
+                out[f"이어서({'많았던' if up else '적었던'} 주)"] = (f"{n_hit}개{inc} 가운데 {first}–{first - 1 + len(hit)}번째를 보여 드렸어요. "
+                                                           f"이어서 보여 드릴까요?(이용자가 원하면 rank_from={first + len(hit)}로 다시 부를 것)")
+            elif n_hit and first > n_hit:
+                out[f"이어서({'많았던' if up else '적었던'} 주)"] = f"{n_hit}개{inc}뿐이라 {first}번째부터는 없어요."
             rows = []
             for w in hit:
                 row = _week_row(w)
@@ -2221,6 +2234,7 @@ def compare_regions(period: Period,
         names.append((sd, sg))
     if not names:
         return {"error": "regions에 지역을 넣을 것(지역 하나면 group도)."}
+    names = list(dict.fromkeys(names))          # 같은 지역을 두 번 넣으면 한 번만
     if group:
         if len(names) != 1:
             return {"error": "group은 지역 하나와 함께 쓴다."}
