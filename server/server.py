@@ -94,7 +94,7 @@ SERVICE = "빅데이터 Insight: 지역별 유입인구"
 VERSION = "0.8.0"
 TOOLS_CHANGED = "2026-12-12"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
-         "rank_regions", "find_peak_periods", "get_events", "forecast", "get_national_breakdown", "get_population",
+         "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
          "get_metadata", "get_data_status", "list_regions", "report_issue", "compare_regions", "describe_region"]
 TOOL_NOTICE = {"버전": VERSION, f"도구 목록({len(TOOLS)}개)": TOOLS, "도구가 바뀐 날": TOOLS_CHANGED,
                "안내": "지금 쓸 수 있는 도구에 이 목록 중 없는 것이 있으면, 이용자에게 대화에서 한 번만 "
@@ -496,7 +496,7 @@ def get_metadata() -> dict:
             "관외 유입(일평균 건수) → 그 주 하루 평균 유입 건수, 평소 값 → 평소 하루 평균 유입 건수. '비슷한 지역'·'비교군'은 '비교 지역'으로 부름.",
             "2026-12 Tool을 13개에서 17개로 다시 나눔(판정·숫자는 그대로). 옛 이름 → 새 이름: analyze_region_week·get_datalab_daily → analyze_period, "
             "find_unusual_regions → rank_regions(순위)·find_peak_periods(한 지역이 튄 주), get_movement → get_trend(흐름)·get_national_breakdown(전국 나눠 보기)·"
-            "rank_regions(많이 오는 곳 순위), compare_same_week → compare_past_years, estimate_life_pop → get_population, forecast_festival → forecast(앞날)·"
+            "rank_regions(많이 오는 곳 순위), compare_same_week → compare_past_years, estimate_life_pop → get_population, forecast_festival → forecast_period(앞날)·"
             "check_festival_visitors(지난 회차), get_region_calendar → get_events. 새로 생김: check_festival_visitors·compare_regions·describe_region. "
             "빠짐: 빠져나간 이동(유출) 조회.",
             "판정 방식이 바뀌면 이 목록에 날짜와 함께 적는다. 예전에 인용된 판정과 지금 판정이 다르면 이 이력과 원자료 소급 수정을 먼저 의심할 것.",
@@ -1693,7 +1693,7 @@ def _festival_place(sido, sigungu, name):
 
 
 @mcp.tool(annotations=READ_ONLY)
-def forecast(sido: Sido, sigungu: Sigungu,
+def forecast_period(sido: Sido, sigungu: Sigungu,
              festival_name: Annotated[str, Field(description="축제 이름(일부만 써도 됨). 비우고 period도 비우면 그 지역 축제 목록")] = "",
              period: Annotated[str, Field(description="앞날 기간(날짜·주차·달·명절·계절 이름, 예: '2027 설', '2026-12-24~2026-12-27'). "
                                                       "축제면 올해 일정을 넣어 연휴·공휴일 겹침을 봄")] = "") -> dict:
@@ -2064,7 +2064,7 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
     평소·작년 회차와 견주고 날짜별 외지인 수까지.
     단위: [축제 날마다 방문자(명) + 회차마다 주된 주 이동 건수(건) 평소 대비]
     - 날짜별 외지인은 한국관광공사 데이터랩(최근 약 한 달은 이 서비스 추정 범위), 회차별은 축제 주된 주의 평소 대비 증감률과 100km 밖 비교 지역 몫 뺀 값.
-    - 명절·경기·공연 날은 analyze_period, 다가올 회차는 forecast."""
+    - 명절·경기·공연 날은 analyze_period, 다가올 회차는 forecast_period."""
     import kst
     today = kst.today()
     sido, sigungu, moved = _festival_place(sido, sigungu, festival_name)
@@ -2080,13 +2080,13 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
     if not festival_name:
         names = sorted({x[2] for x in rounds})
         if not p or not names:
-            return forecast(sido, sigungu, "", "")             # 이름이 없으면 그 지역 축제 목록
+            return forecast_period(sido, sigungu, "", "")             # 이름이 없으면 그 지역 축제 목록
         if len(names) > 1:
             return {"안내": "그 기간에 열린 축제가 여럿이다. 이름을 골라 다시 부를 것.", "그 기간 축제": names[:20]}
         festival_name = names[0]
     F = festival.forecast(db, sido, sigungu, festival_name)
     if "error" in F or "지난 회차" not in F:
-        return F if "error" in F else forecast(sido, sigungu, festival_name, "")
+        return F if "error" in F else forecast_period(sido, sigungu, festival_name, "")
     if not rounds:
         return {"error": "그 기간에 열린 회차가 없다(앞날 회차는 forecast로)." if p else
                          "아직 열린 회차가 없다. 다가올 회차는 forecast로."}

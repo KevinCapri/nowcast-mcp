@@ -576,7 +576,7 @@
    "추정": "하지 않음"
   }
  },
- "forecast{'sido': '강원특별자치도', 'sigungu': '화천군', 'festival_name': '산천어'}": {
+ "forecast_period{'sido': '강원특별자치도', 'sigungu': '화천군', 'festival_name': '산천어'}": {
   "keys": [
    "값의 성격",
    "과거 둘 중 한 번은 이 범위 안(%)",

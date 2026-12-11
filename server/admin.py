@@ -29,7 +29,7 @@ TOOL_KO = {
     "estimate_life_pop": "생활인구 추정", "forecast_festival": "축제 예측", "get_region_calendar": "지역 일정", "get_bloom_foliage": "벚꽃·단풍", "compare_same_week": "작년 같은 주", "get_metadata": "자료 설명",
     "check_festival_visitors": "축제 때 방문", "analyze_period": "한 기간 분석", "get_trend": "흐름",
     "compare_past_years": "해마다 같은 때", "rank_regions": "지역 순위", "find_peak_periods": "몰린 때 찾기",
-    "get_events": "그때 있었던 일", "forecast": "앞날 참고", "get_national_breakdown": "전국 나눠 보기",
+    "get_events": "그때 있었던 일", "forecast_period": "앞날 참고", "get_national_breakdown": "전국 나눠 보기",
     "get_population": "생활인구", "compare_regions": "지역 견주기", "describe_region": "지역 평소 모습",
     "list_regions": "지역 이름 찾기", "get_data_status": "자료 상태", "report_issue": "의견 신고",
     "web:view": "사이트 지역 조회", "web:fest": "사이트 축제 조회", "web:feedback": "사이트 의견 보내기",

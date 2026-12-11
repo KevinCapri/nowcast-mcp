@@ -658,7 +658,7 @@
    "등급": "A(공표 지역의 아직 공표 전 달)"
   }
  },
- "forecast{'sido': '강원특별자치도', 'sigungu': '화천군', 'festival_name': '산천어'}": {
+ "forecast_period{'sido': '강원특별자치도', 'sigungu': '화천군', 'festival_name': '산천어'}": {
   "keys": [
    "값의 성격",
    "과거 둘 중 한 번은 이 범위 안(%)",
@@ -805,7 +805,7 @@
   "compare_regions",
   "describe_region",
   "find_peak_periods",
-  "forecast",
+  "forecast_period",
   "get_bloom_foliage",
   "get_data_status",
   "get_events",

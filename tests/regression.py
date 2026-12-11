@@ -40,7 +40,7 @@ CASES = [
     ('rank_regions', {"period": "2025.10.1주차", "top": 5}),
     ('get_population', {"sido": "강원특별자치도", "sigungu": "화천군", "year_month": "2026-10"}),
     ('get_population', {"sido": "경기도", "sigungu": "가평군", "year_month": "2026-09"}),
-    ('forecast', {"sido": "강원특별자치도", "sigungu": "화천군", "festival_name": "산천어"}),
+    ('forecast_period', {"sido": "강원특별자치도", "sigungu": "화천군", "festival_name": "산천어"}),
     ('get_events', {"sido": "경상북도", "sigungu": "경주시", "period": "2025-10"}),
     ('get_bloom_foliage', {"year": 2025, "kind": "단풍"}),
     ('compare_past_years', {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2026.01.2주차"}),
@@ -101,7 +101,7 @@ def core(tool, r):
         out["요약"] = r.get("요약")
     if tool == "get_bloom_foliage":
         out["관측"] = [[g["구분"], len(g["지점"])] for g in r.get("관측", [])]
-    if tool in ("get_population", "forecast"):
+    if tool in ("get_population", "forecast_period"):
         out["values"] = {k: v for k, v in r.items()
                          if k in ("공표", "추정", "등급") or "범위 안" in k or (k.startswith("추정") and isinstance(v, (int, float)))}
     return out

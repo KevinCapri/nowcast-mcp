@@ -409,7 +409,7 @@ footer p{margin:0 0 6px}
     <div><b class="tn">지역 견주기</b> <code>compare_regions</code><ul><li>두 곳 이상을 같은 기간에 나란히</li><li>지역 하나에 맞닿은 시군구나 비슷한 지역을 묶어서도</li></ul></div>
     <div><b class="tn">지역 평소 모습</b> <code>describe_region</code><ul><li>인구에 비해 외지인이 얼마나 오는 곳인지, 달마다·설·추석에 어떻게 달라지는지, 평소 하루 외지인 수</li></ul></div>
     <div><b class="tn">그때 있었던 일</b> <code>get_events</code><ul><li>그 기간의 공휴일·축제·대형 행사·공연·프로야구·벚꽃·단풍·날씨와 그 주 유입</li></ul></div>
-    <div><b class="tn">앞날 참고</b> <code>forecast</code><ul><li>다가올 축제 주 유입 참고 예측 (방문객 수는 내지 않음)</li><li>그 밖의 앞날은 지난 해 같은 때와 잡힌 일정까지</li></ul></div>
+    <div><b class="tn">앞날 참고</b> <code>forecast_period</code><ul><li>다가올 축제 주 유입 참고 예측 (방문객 수는 내지 않음)</li><li>그 밖의 앞날은 지난 해 같은 때와 잡힌 일정까지</li></ul></div>
     <div><b class="tn">전국 나눠 보기</b> <code>get_national_breakdown</code><ul><li>전국 이동을 성별·연령·입지유형·시도로 나눈 건수와 비중</li></ul></div>
     <div><b class="tn">인구 보기</b> <code>get_population</code><ul><li>생활인구(공표 값, 아직 공표 전이거나 공표하지 않는 곳은 참고 추정)와 주민등록인구·등록외국인</li></ul></div>
     <div><b class="tn">벚꽃·단풍</b> <code>get_bloom_foliage</code><ul><li>해마다 전국 벚꽃 개화·만발, 유명산 단풍 첫 단풍·절정 날짜(기상청 관측)</li><li>명소가 있는 시군구는 그 주 유입과 지난 기록을 함께 제공</li></ul></div>
@@ -418,7 +418,7 @@ footer p{margin:0 0 6px}
     <div><b class="tn">지역 이름 찾기</b> <code>list_regions</code><ul><li>시도·시군구 이름 검색</li><li>다른 Tool에 넣을 정확한 지역 이름을 확인하기 위한 자료</li><li>같은 이름이 여러 곳에 있거나 행정구역이 바뀐 지역 구분 (예: 중구, 화성시의 구)</li><li>줄임말('전남 함평')·옛 이름으로도 찾음</li></ul></div>
     <div><b class="tn">문제 신고</b> <code>report_issue</code><ul><li>이상한 값이나 틀린 설명을 운영자에게 신고</li></ul></div>
   </div>
-  <p class="note" style="margin-top:10px">0.7.8까지의 이름: analyze_region_week·get_datalab_daily → analyze_period / find_unusual_regions → rank_regions·find_peak_periods / get_movement → get_trend·get_national_breakdown·rank_regions / compare_same_week → compare_past_years / estimate_life_pop → get_population / forecast_festival → forecast·check_festival_visitors / get_region_calendar → get_events. 나머지 다섯은 이름 그대로.</p>
+  <p class="note" style="margin-top:10px">0.7.8까지의 이름: analyze_region_week·get_datalab_daily → analyze_period / find_unusual_regions → rank_regions·find_peak_periods / get_movement → get_trend·get_national_breakdown·rank_regions / compare_same_week → compare_past_years / estimate_life_pop → get_population / forecast_festival → forecast_period·check_festival_visitors / get_region_calendar → get_events. 나머지 다섯은 이름 그대로.</p>
   </details>
 </div>
 
