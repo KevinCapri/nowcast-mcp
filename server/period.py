@@ -97,6 +97,8 @@ def _year_hint(text, today):
     for word, k in (("재작년", -2), ("작년", -1), ("지난해", -1), ("올해", 0), ("금년", 0), ("내년", 1)):
         if word in text:
             return today.year + k, text.replace(word, " ")
+    if text.strip().startswith("올") and len(text.strip()) > 1:      # '올여름'·'올 추석'
+        return today.year, text.strip()[1:]
     return None, text
 
 
@@ -181,11 +183,19 @@ def resolve(text, db, today=None, key=None):
         e = (dt.date(y + (mo == 12), mo % 12 + 1, 1) - dt.timedelta(days=1))
         return _span("달", f"{y}-{mo:02d}", dt.date(y, mo, 1), e)
     compact = re.sub(r"\s+", "", t)
-    rel = {"지난주": -7, "저번주": -7, "이번주": 0, "금주": 0}
+    days = {"오늘": 0, "어제": -1, "그제": -2, "그저께": -2}
+    if compact in days:
+        d0 = today + dt.timedelta(days=days[compact])
+        return _span("날", d0.isoformat(), d0, d0)
+    rel = {"지난주": -7, "저번주": -7, "이번주": 0, "금주": 0, "다음주": 7, "요즘": 0, "최근": 0, "지금": 0}
     if compact in rel:
         base = today + dt.timedelta(days=rel[compact])
         mon = base - dt.timedelta(days=base.weekday())
         return _span("주", compact, mon, mon + dt.timedelta(days=6))
+    if compact == "다음달":
+        s0 = (today.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        e = (dt.date(s0.year + (s0.month == 12), s0.month % 12 + 1, 1) - dt.timedelta(days=1))
+        return _span("달", f"{s0.year}-{s0.month:02d}", s0, e)
     if compact in ("지난달", "저번달", "이번달"):
         base = today.replace(day=1) - (dt.timedelta(days=1) if compact != "이번달" else dt.timedelta(0))
         s0 = base.replace(day=1)
@@ -193,6 +203,8 @@ def resolve(text, db, today=None, key=None):
         return _span("달", f"{s0.year}-{s0.month:02d}", s0, e)
     year, rest = _year_hint(t, today)
     word = re.sub(r"\s+", "", rest)
+    if year is not None and not word:                  # '올해'·'작년'만
+        return _span("기간", f"{year}년", dt.date(year, 1, 1), dt.date(year, 12, 31))
     for w in ("연휴", "명절", "당일", "기간", "때"):
         word = word.replace(w, "") if word.replace(w, "") else word
     cal = None
@@ -205,7 +217,7 @@ def resolve(text, db, today=None, key=None):
     if word in SEASONS:
         a, b = _season(word, year, today)
         return _span("계절", f"{a.year} {word}", a, b)
-    return {"error": f"'{s}'를 기간으로 읽지 못했다. 날짜('2025-10-03'), 날짜 범위('2025-10-03~2025-10-09'), 주차('2025.10.1주차'), "
+    return {"error": f"기간 '{s}' — 읽지 못했다. 날짜('2025-10-03'), 날짜 범위('2025-10-03~2025-10-09'), 주차('2025.10.1주차'), "
                      f"달('2025-10'), 명절·공휴일('2025 추석', '광복절'), 계절·철('2025 단풍철', '휴가철') 중 하나로."}
 
 

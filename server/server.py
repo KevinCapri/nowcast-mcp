@@ -697,6 +697,8 @@ def _movement(
     except Exception:
         return {"error": "start_week·end_week 형식은 'YYYY.MM.N주차'(예: '2026.10.5주차')."}
     if a > b:
+        if end_week and _order(end_week) < (2019011 if direction == "유입" else 2023011):
+            return {"error": "주 단위 이동 자료는 " + ("2019년 1월" if direction == "유입" else "2023년 1월") + "부터 있다. 그 뒤 기간으로 물을 것."}
         return {"error": "시작이 끝보다 늦다(start·end 또는 기간의 앞뒤를 바꿀 것)."}
     if category == "전국" and not item:
         item = "계"
@@ -1062,7 +1064,7 @@ def compare_past_years(sido: Sido, sigungu: Sigungu, period: Period,
         return _compare_same_week(sido, sigungu, wo, years_back)
     weeks = p["주차"]
     if len(weeks) > 6:
-        return {"error": f"'{p['이름']}'은 {len(weeks)}주라 해마다 견주기엔 길다. 한 주·명절·6주 안의 기간으로 묻거나, "
+        return {"error": f"'{p['이름']}': {len(weeks)}주라 해마다 견주기엔 길다. 한 주·명절·6주 안의 기간으로 묻거나, "
                          "여러 주 흐름은 get_trend로."}
     rows = [_compare_same_week(sido, sigungu, w, years_back) for w in weeks]
     bad = [r for r in rows if "error" in r]
@@ -1711,7 +1713,7 @@ def _festival_place(sido, sigungu, name):
     hits = [(a, b) for a, b in seen.values() if festival.find(a, b, name)]
     if len(hits) == 1:
         a, b = safe.call("지금 이름(축제 지역)", analysis.current_name, db, *hits[0], default=hits[0]) or hits[0]
-        return a, b, f"'{name}'은 {sido} {sigungu}가 아니라 {a} {b}에 올라 있어 그 지역으로 보았다."
+        return a, b, f"'{name}': {sido} {sigungu}가 아니라 {a} {b}에 올라 있어 그 지역으로 보았다."
     return sido, sigungu, None
 
 
@@ -1744,7 +1746,7 @@ def forecast_period(sido: Sido, sigungu: Sigungu,
     import period as PD
     latest = analysis.latest_inflow_week(db) or 0
     if p["주차"][0] <= latest:
-        return {"error": f"'{p['이름']}'은 이미 지난 때다(자료는 {_label(latest)}까지). 지난 기간은 analyze_period, "
+        return {"error": f"'{p['이름']}': 이미 지난 때다(자료는 {_label(latest)}까지). 지난 기간은 analyze_period, "
                          "해마다 견주기는 compare_past_years로."}
     wo = PD.main_week(p) or p["주차"][0]
     r = _compare_same_week(sido, sigungu, wo, 2)
@@ -2018,7 +2020,7 @@ def _area_period(sido, p):
         "SELECT week, outside, week_order FROM moves WHERE direction='유입' AND category=? AND item=? ORDER BY week_order",
         (cat, item))]
     if not rows:
-        return {"error": f"'{sido}'를 찾지 못함. 시도 이름은 list_regions로 확인할 것(전국은 '전국')."}
+        return {"error": f"'{sido}' — 찾지 못함. 시도 이름은 list_regions로 확인할 것(전국은 '전국')."}
     hol = analysis.holidays(db)
     me = analysis.deviations(rows, hol)
     raw = {wo: x[3] for wo, x in me.items()}
@@ -2027,7 +2029,7 @@ def _area_period(sido, p):
     if not weeks:
         return {"error": f"아직 자료가 없는 기간이다(나우캐스트는 주가 끝나고 약 11일 뒤 나옴). 가장 최근 주는 {analysis.date_ko(latest)}."}
     if len(weeks) > 13:
-        return {"error": f"'{p['이름']}'은 {len(weeks)}주라 길다. 석 달(13주) 안으로 나눠 물을 것(긴 흐름은 get_trend)."}
+        return {"error": f"'{p['이름']}': {len(weeks)}주라 길다. 석 달(13주) 안으로 나눠 물을 것(긴 흐름은 get_trend)."}
     out_rows = []
     for wo in weeks:
         if wo not in me or me[wo][3] is None:
@@ -2210,7 +2212,7 @@ def compare_regions(period: Period,
         return {"error": f"'{p['이름']}': 아직 오지 않은 때다(지난 기간만). 앞날은 forecast_period로 지역마다."}
     weeks = p["주차"]
     if len(weeks) > 8:
-        return {"error": f"'{p['이름']}'은 {len(weeks)}주라 길다. 8주 안으로 나눠 물을 것(긴 흐름은 get_trend로 지역마다)."}
+        return {"error": f"'{p['이름']}': {len(weeks)}주라 길다. 8주 안으로 나눠 물을 것(긴 흐름은 get_trend로 지역마다)."}
     names = []
     for x in regions or []:
         sd, _, sg = str(x).strip().partition(" ")
@@ -2234,7 +2236,7 @@ def compare_regions(period: Period,
     names = names[:10]
     for sd, sg in names:
         if not analysis.series(db, sd, sg):
-            return {"error": f"'{sd} {sg}'를 찾지 못함. list_regions로 이름을 확인할 것."}
+            return {"error": f"'{sd} {sg}' — 찾지 못함. list_regions로 이름을 확인할 것."}
     rows = [_region_row(sd, sg, set(weeks), p["시작"], p["끝"]) for sd, sg in names]
     out = {"기간": f"{p['이름']}({p['시작']}–{p['끝']})", "묶음": {"인근": "땅으로 맞닿은 시군구(맞닿은 길이 긴 순)",
                                                                 "비슷한": analysis.PEER_BASIS}.get(group, "물은 지역들"),
