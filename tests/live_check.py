@@ -21,21 +21,12 @@ from regression import CASES, core  # noqa: E402
 
 URL = os.environ.get("NOWCAST_URL", "https://nowcast-mcp.azurewebsites.net").rstrip("/") + "/mcp"
 BASE = HERE / "live_baseline.json"
-NAMES = {
-    "analyze_region_week": ("sido", "sigungu", "week"),
-    "find_unusual_regions": ("week", "top"),
-    "estimate_life_pop": ("sido", "sigungu", "year_month"),
-    "forecast_festival": ("sido", "sigungu", "festival_name"),
-    "get_region_calendar": ("sido", "sigungu", "start"),
-    "get_bloom_foliage": ("year", "kind"),
-    "compare_same_week": ("sido", "sigungu", "week"),
-}
 TOL = 0.3
 
 
 def call(name, args, tries=3):
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": name, "arguments": dict(zip(NAMES[name], args))}}
+            "params": {"name": name, "arguments": dict(args)}}
     for i in range(tries):
         try:
             r = requests.post(URL, json=body, timeout=120,
@@ -102,18 +93,21 @@ def compare(base, now):
 
 # 응답 길이(0.5.2): 가장 길게 나올 만한 입력으로 불러 전송 길이가 한도 안인지 본다(PlayMCP 24,000자 에러).
 LIMIT = 20000
-LONG_CASES = [
-    ("get_movement", {"direction": "유입", "category": "시군구", "item": "중구", "sido": "서울특별시",
-                      "start_week": "2019.01.1주차", "end_week": "2030.12.4주차"}),
-    ("get_movement", {"direction": "유입", "category": "시군구", "start_week": "2019.01.1주차", "end_week": "2030.12.4주차",
-                      "top": 100}),
-    ("get_movement", {"direction": "유입", "category": "시도", "start_week": "2025.01.1주차", "end_week": "2025.12.4주차"}),
-    ("get_datalab_daily", {"sido": "서울특별시", "sigungu": "중구", "start_date": "2026-09-01", "end_date": "2030-12-31"}),
-    ("get_region_calendar", {"sido": "서울특별시", "sigungu": "송파구", "start": "2025-01-01", "end": "2025-12-31"}),
-    ("get_datalab_daily", {"sido": "강원특별자치도", "sigungu": "화천군", "start_date": "2025-01-01", "end_date": "2026-01-31"}),
-    ("find_unusual_regions", {"start_week": "2023.06.1주차", "end_week": "2030.12.4주차", "top": 30}),
-    ("find_unusual_regions", {"top": 30}),
-    ("compare_same_week", {"sido": "강원특별자치도", "sigungu": "화천군", "week": "2026.01.3주차", "years_back": 3}),
+LONG_CASES = [   # 0.8.0: 새 Tool 이름·입력. 넓힌 입력(여러 해·여러 지역)도
+    ("get_trend", {"sido": "서울특별시", "sigungu": "중구", "start": "2019.01.1주차", "end": "2030.12.4주차"}),
+    ("rank_regions", {"period": "2019.01.1주차~2030.12.4주차", "basis": "규모", "top": 100}),
+    ("get_national_breakdown", {"period": "2025.01.1주차~2025.12.4주차", "by": "시도"}),
+    ("analyze_period", {"sido": "서울특별시", "sigungu": "중구", "period": "2026-09-01~2030-12-31"}),
+    ("analyze_period", {"sido": "전국", "period": "2025.01.1주차~2025.03.5주차"}),
+    ("get_events", {"sido": "서울특별시", "sigungu": "송파구", "period": "2025-01-01~2025-12-31"}),
+    ("analyze_period", {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2025-01-01~2026-01-31"}),
+    ("rank_regions", {"period": "2023.06.1주차~2030.12.4주차", "top": 30}),
+    ("rank_regions", {"top": 30}),
+    ("find_peak_periods", {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2023.06.1주차~2030.12.4주차", "top": 30}),
+    ("compare_past_years", {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2026.01.3주차", "years_back": 3}),
+    ("compare_regions", {"period": "2025-10", "regions": ["대구광역시 달성군"], "group": "인근"}),
+    ("describe_region", {"sido": "서울특별시", "sigungu": "강남구"}),
+    ("check_festival_visitors", {"sido": "강원특별자치도", "sigungu": "화천군", "festival_name": "산천어"}),
     ("list_regions", {"keyword": "구"}),
     ("get_metadata", {}),
     ("get_bloom_foliage", {"year": 2026, "kind": "단풍"}),
@@ -143,8 +137,8 @@ def length_check():
 # 범위 밖 입력(0.5.2): 영어 검사 오류 대신 한국어 안내 {"error": ...}가 나오는지 실제 서버에서 본다.
 def input_check():
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "compare_same_week", "arguments": {"sido": "경상북도", "sigungu": "경주시",
-                                                                  "week": "2025.10.2주차", "years_back": 5}}}
+            "params": {"name": "compare_past_years", "arguments": {"sido": "경상북도", "sigungu": "경주시",
+                                                                   "period": "2025.10.2주차", "years_back": 5}}}
     try:
         r = requests.post(URL, json=body, timeout=60, headers={"Accept": "application/json, text/event-stream", "User-Agent": "insight-monitor live_check"})
         raw = r.text

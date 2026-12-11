@@ -18,33 +18,34 @@ sys.path.insert(0, str(HERE.parent / "server"))
 BASE = HERE / "baseline.json"
 
 # (도구, 인자) — 축제·연휴·야구·벚꽃·단풍·대형 행사·공연·개편 지역·광주 이름 변경·자료 없음
+# 0.8.0: Tool 17개 이름·입력(dict)으로 — 옛 사례를 매핑 테이블대로 옮김(값은 옛 결과와 같음, Kudu 확인)
 CASES = [
-    ("analyze_region_week", ("강원특별자치도", "화천군", "2026.01.2주차")),
-    ("analyze_region_week", ("강원특별자치도", "화천군", "2025.10.1주차")),
-    ("analyze_region_week", ("전북특별자치도", "정읍시", "2025.11.2주차")),
-    ("analyze_region_week", ("경상남도", "창원시 진해구", "2025.04.1주차")),
-    ("analyze_region_week", ("전라남도", "구례군", "2025.04.1주차")),
-    ("analyze_region_week", ("경상남도", "창원시 마산회원구", "2025.08.3주차")),
-    ("analyze_region_week", ("서울특별시", "송파구", "2025.04.1주차")),
-    ("analyze_region_week", ("대구광역시", "수성구", "2025.10.3주차")),
-    ("analyze_region_week", ("경상북도", "경주시", "2025.10.5주차")),
-    ("analyze_region_week", ("전라남도", "목포시", "2023.10.3주차")),
-    ("analyze_region_week", ("서울특별시", "구로구", "2025.12.2주차")),
-    ("analyze_region_week", ("충청남도", "공주시", "2025.10.1주차")),
-    ("analyze_region_week", ("경기도", "화성시", "2026.02.1주차")),
-    ("analyze_region_week", ("광주광역시", "북구", "2025.09.3주차")),
-    ("analyze_region_week", ("인천광역시", "중구", "2026.07.2주차")),
-    ("analyze_region_week", ("서울특별시", "강남구", "2019.01.1주차")),
-    ("analyze_region_week", ("없는도", "없는군", "2025.01.1주차")),
-    ("find_unusual_regions", ("2025.10.1주차", 5)),
-    ("estimate_life_pop", ("강원특별자치도", "화천군", "2026-10")),
-    ("estimate_life_pop", ("경기도", "가평군", "2026-09")),
-    ("forecast_festival", ("강원특별자치도", "화천군", "산천어")),
-    ("get_region_calendar", ("경상북도", "경주시", "2025-10")),
-    ("get_bloom_foliage", (2025, "단풍")),
-    ("compare_same_week", ("강원특별자치도", "화천군", "2026.01.2주차")),
-    ("compare_same_week", ("경상북도", "경주시", "2025.10.1주차")),
-    ("compare_same_week", ("서울특별시", "강남구", "2019.03.1주차")),
+    ('analyze_period', {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2026.01.2주차"}),
+    ('analyze_period', {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2025.10.1주차"}),
+    ('analyze_period', {"sido": "전북특별자치도", "sigungu": "정읍시", "period": "2025.11.2주차"}),
+    ('analyze_period', {"sido": "경상남도", "sigungu": "창원시 진해구", "period": "2025.04.1주차"}),
+    ('analyze_period', {"sido": "전라남도", "sigungu": "구례군", "period": "2025.04.1주차"}),
+    ('analyze_period', {"sido": "경상남도", "sigungu": "창원시 마산회원구", "period": "2025.08.3주차"}),
+    ('analyze_period', {"sido": "서울특별시", "sigungu": "송파구", "period": "2025.04.1주차"}),
+    ('analyze_period', {"sido": "대구광역시", "sigungu": "수성구", "period": "2025.10.3주차"}),
+    ('analyze_period', {"sido": "경상북도", "sigungu": "경주시", "period": "2025.10.5주차"}),
+    ('analyze_period', {"sido": "전라남도", "sigungu": "목포시", "period": "2023.10.3주차"}),
+    ('analyze_period', {"sido": "서울특별시", "sigungu": "구로구", "period": "2025.12.2주차"}),
+    ('analyze_period', {"sido": "충청남도", "sigungu": "공주시", "period": "2025.10.1주차"}),
+    ('analyze_period', {"sido": "경기도", "sigungu": "화성시", "period": "2026.02.1주차"}),
+    ('analyze_period', {"sido": "광주광역시", "sigungu": "북구", "period": "2025.09.3주차"}),
+    ('analyze_period', {"sido": "인천광역시", "sigungu": "중구", "period": "2026.07.2주차"}),
+    ('analyze_period', {"sido": "서울특별시", "sigungu": "강남구", "period": "2019.01.1주차"}),
+    ('analyze_period', {"sido": "없는도", "sigungu": "없는군", "period": "2025.01.1주차"}),
+    ('rank_regions', {"period": "2025.10.1주차", "top": 5}),
+    ('get_population', {"sido": "강원특별자치도", "sigungu": "화천군", "year_month": "2026-10"}),
+    ('get_population', {"sido": "경기도", "sigungu": "가평군", "year_month": "2026-09"}),
+    ('forecast', {"sido": "강원특별자치도", "sigungu": "화천군", "festival_name": "산천어"}),
+    ('get_events', {"sido": "경상북도", "sigungu": "경주시", "period": "2025-10"}),
+    ('get_bloom_foliage', {"year": 2025, "kind": "단풍"}),
+    ('compare_past_years', {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2026.01.2주차"}),
+    ('compare_past_years', {"sido": "경상북도", "sigungu": "경주시", "period": "2025.10.1주차"}),
+    ('compare_past_years', {"sido": "서울특별시", "sigungu": "강남구", "period": "2019.03.1주차"}),
 ]
 KEYS = ["판정", "평소 출렁임의 몇 배", "평소 대비 변화(%)", "최종 변화(%)", "판정에 쓴 방식", "프로야구 홈경기 몫 추정(%)",
         "error"]
@@ -89,18 +90,18 @@ def core(tool, r):
     for k in KEYS:
         if k in r:
             out[k] = r[k]
-    if tool == "find_unusual_regions":
+    if tool == "rank_regions":
         for k in ("평소보다 늘어난 곳", "평소보다 줄어든 곳"):
             out[k] = [[x.get("지역"), x.get("배수(이용자가 물을 때만 말함)", x.get("배수"))] for x in (r.get(k) or [])][:5]
-    if tool == "get_region_calendar":
+    if tool == "get_events":
         out["주별"] = [[w["주차"], len(w["일정"]), back070({"판정": (w["그 주 유입"] or {}).get("판정")})["판정"]
                        if isinstance(w["그 주 유입"], dict) else w["그 주 유입"]]
                      for w in r.get("주별", [])]
-    if tool == "compare_same_week":
+    if tool == "compare_past_years":
         out["요약"] = r.get("요약")
     if tool == "get_bloom_foliage":
         out["관측"] = [[g["구분"], len(g["지점"])] for g in r.get("관측", [])]
-    if tool in ("estimate_life_pop", "forecast_festival"):
+    if tool in ("get_population", "forecast"):
         out["values"] = {k: v for k, v in r.items()
                          if k in ("공표", "추정", "등급") or "범위 안" in k or (k.startswith("추정") and isinstance(v, (int, float)))}
     return out
@@ -112,7 +113,7 @@ def run():
     for tool, args in CASES:
         t = time.time()
         try:
-            r = getattr(S, tool)(*args)
+            r = getattr(S, tool)(**args)
         except Exception as e:
             r = {"예외": f"{type(e).__name__}: {e}"}
         sec = time.time() - t
