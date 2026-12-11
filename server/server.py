@@ -1168,7 +1168,7 @@ def _same_time_calc(sido, sigungu, wo, h, hd):
     end = mon + dt.timedelta(days=6)
     out = []
     for f in safe.call("축제", festival.in_week, sido, sigungu, mon, hd, default=[]) or []:
-        out.append(f"축제: {f['축제']}(문체부 계획 {f['계획 기간']})")
+        out.append(f"축제: {f['축제']}({f['기간']})")
     for e in safe.call("대형 행사", bigevents.in_range, sido, sigungu, mon, end, default=[]) or []:
         out.append(f"대형 행사: {e['이름']}({e['시작']}–{e['끝']})")
     games, crowd = safe.call("프로야구", baseball.week, sido, sigungu, mon, default=([], 0))

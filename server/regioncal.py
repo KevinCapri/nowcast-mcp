@@ -124,7 +124,7 @@ def region_calendar(db, sido, sigungu, start, end=""):
             ev.append({"종류": "공휴일·연휴", "이름": ", ".join(sorted(set(h[2].split(",")))),
                        "출처": "한국천문연구원 특일 정보"})
         for f in safe.call("축제(일정)", festival.in_week, sido, sigungu, mon, hd_all, default=[]) or []:
-            ev.append({"종류": "축제", "이름": f["축제"], "기간": f["계획 기간"], "출처": "문화체육관광부 지역축제 개최 계획, 언론 보도"})
+            ev.append({"종류": "축제", "이름": f["축제"], "기간": f["기간"], "출처": "문화체육관광부 지역축제 개최 계획, 언론 보도"})
         for b in safe.call("대형 행사(일정)", bigevents.in_range, sido, sigungu, mon, sun, default=[]) or []:
             ev.append({"종류": f"대형 행사({b['종류']})", "이름": b["이름"], "기간": f"{b['시작']}–{b['끝']}",
                        "출처": "정부·주최 측 발표와 보도"})
@@ -265,7 +265,7 @@ def bloom_foliage(db, year, kind):
                 mon = d - dt.timedelta(days=d.weekday())
                 P = prep(sd, sg)
                 wo = next((w for w in (P or {}).get("me", {}) if A.week_dates(w)[:10] == mon.isoformat()), None)
-                fest = [f"{x['축제']}({x['계획 기간']})" for x in
+                fest = [f"{x['축제']}({x['기간']})" for x in
                         (safe.call("명소 같은 주 축제", festival.in_week, sd, sg, mon, default=[]) or [])]
                 spots.append({"명소": name, "지역": f"{sd} {sg}", "기준 날짜": f"{step} {d}",
                               **({"같은 주 축제(문체부 계획)": fest,

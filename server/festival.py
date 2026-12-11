@@ -162,7 +162,7 @@ def gu_note(sigungu):
 
 
 def in_week(sido, sigungu, monday, holidays=()):
-    """그 주(월–일)에 걸친 축제(문체부 계획): 이름, 계획 기간, 그 주에 든 행사 일수, 그중 주말·공휴일 일수."""
+    """그 주(월–일)에 걸친 축제(문체부 계획): 이름, 기간, 그 주에 든 행사 일수, 그중 주말·공휴일 일수."""
     c = A.canon(sido, sigungu)
     sun = monday + dt.timedelta(days=6)
     out, seen = [], set()
@@ -178,7 +178,7 @@ def in_week(sido, sigungu, monday, holidays=()):
         seen.add(r["name"])
         days = [monday + dt.timedelta(days=i) for i in range(7) if s <= monday + dt.timedelta(days=i) <= e]
         off = sum(1 for d in days if d.weekday() >= 5 or d.isoformat() in holidays)
-        out.append({"축제": r["name"], "계획 기간": f"{r['s']}–{r['e']}", "이 주에 든 행사 일수": len(days),
+        out.append({"축제": r["name"], "기간": f"{r['s']}–{r['e']}", "이 주에 든 행사 일수": len(days),
                     "그중 주말·공휴일": off})
     return out
 
@@ -295,7 +295,7 @@ def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
                     "wo": wo, "raw": raw, "comp": None if c is None else raw - c,
                     "long_hol": A.is_long_holiday(hol.get(wo)), "sus": A.is_suspect(sido, sigungu, wo)})
     use = [x for x in rec if not x["long_hol"] and x["comp"] is not None]
-    shown = [{"연도": x["y"], "주된 주": x["주차"], "기간(계획)": x["기간"],
+    shown = [{"연도": x["y"], "주된 주": x["주차"], "기간": x["기간"],
               "평소 유입 대비 증감률(%)": A._pct(x["raw"]), "(100km 밖 비교 지역 몫 뺀) 보정한 증감률(%)": A._pct(x["comp"]),
               "연휴 주": x["long_hol"], **({"원자료 확인 필요 구간": A.SUSPECT_FLAG} if x["sus"] else {})} for x in rec]
     sus_notes = []
