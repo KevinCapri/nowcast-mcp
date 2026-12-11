@@ -65,7 +65,8 @@ def area_info(area, a, b):
     return lst, name, marks, designation.source_at(day), notes
 
 
-ORDERS = ("하루 평균 유입 건수", "(주민 1명당) 하루 평균 유입 건수")   # 0.7.0 A1④
+ORDERS = ("하루 평균 유입 건수", "(주민 1명당) 하루 평균 유입 건수",   # 0.7.0 A1④
+          "하루 평균 유입 건수 적은 순", "(주민 1명당) 하루 평균 유입 건수 적은 순")   # 0.8.0: 적게 오는 곳
 
 
 def month_of(wo):
@@ -165,13 +166,14 @@ def rank(db, direction, a, b, top, rank_from, area, pop_of, order=ORDERS[0]):
             via_old.append(k)
         lst.append((mean(wv.values()), k, len(wv)))
     pops = {}
-    if order == ORDERS[1]:
+    per_pop, low = order.startswith("(주민 1명당)"), order.endswith("적은 순")
+    if per_pop:
         for _, k, _ in lst:
             pops[k] = pop_of(names[k][0], names[k][1], a, b)
         lst = [x for x in lst if pops.get(x[1])]
-        lst.sort(key=lambda x: -x[0] / pops[x[1]])
+        lst.sort(key=lambda x: x[0] / pops[x[1]], reverse=not low)
     else:
-        lst.sort(reverse=True)
+        lst.sort(key=lambda x: x[0], reverse=not low)
     top = max(1, min(int(top or RANK_DEFAULT), RANK_MAX))
     start = max(1, int(rank_from or 1))
     part = lst[start - 1:start - 1 + top]
@@ -192,15 +194,16 @@ def rank(db, direction, a, b, top, rank_from, area, pop_of, order=ORDERS[0]):
         if nw < n_weeks:
             row["자료 있는 주"] = f"{nw}/{n_weeks}주(행정구역 개편 등으로 일부 기간만 있음)"
         out_rows.append(row)
-    noun = "외부에서 들어오는 이동이 많은 곳" if direction == "유입" else "다른 지역으로 나가는 이동이 많은 곳"
+    many = "적은" if low else "많은"
+    noun = f"외부에서 들어오는 이동이 {many} 곳" if direction == "유입" else f"다른 지역으로 나가는 이동이 {many} 곳"
     out = {
         "이름": noun,
         "순위 방식": f"이 순위는 '{order}' 순서예요." + (" 주민 수는 고른 기간의 달별 주민등록인구 평균과 그해 등록외국인이에요."
-                                                   if order == ORDERS[1] else ""),
+                                                   if per_pop else ""),
         "지역 범위": area_name + (f"({area_src})" if area != "전체" else ""),
-        "읽는 법": ["많이 오는 곳은 지역 크기와 주변 인구에 따라 정해지는 면이 커요. 좋고 나쁨을 뜻하지 않아요.",
+        "읽는 법": [("적게" if low else "많이") + " 오는 곳은 지역 크기와 주변 인구에 따라 정해지는 면이 커요. 좋고 나쁨을 뜻하지 않아요.",
                  "지역이 작게 나뉜 곳(구)일수록 옆 지역에서 온 이동까지 들어가 크게 잡혀요. 넓은 시·군과 바로 견줄 때는 이 점을 함께 봐 주세요.",
-                 "이 순위는 이동이 '많은' 곳이다. 평소보다 '늘어난' 곳은 rank_regions(basis '평소 대비')로 따로 본다."],
+                 f"이 순위는 이동이 '{many}' 곳이다. 평소보다 '늘어난·줄어든' 곳은 rank_regions(basis '평소 대비')로 따로 본다."],
         "지역 수": len(lst),
         "순위": out_rows,
     }

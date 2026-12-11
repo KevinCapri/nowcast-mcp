@@ -123,7 +123,7 @@ INSTRUCTIONS = (
     "답할 때: 사람 수는 날짜별 외지인(명)으로 말하고 이동 건수(건)와 서로 바꾸지 말 것. 주최 측 숫자와 이 서비스 숫자는 출처를 나눠 말할 것. "
     "연도를 말하지 않으면 되묻지 말고 가장 최근 회차로 보고 그렇게 밝힐 것. 그 밖의 규칙과 출처 줄은 각 결과의 '답할 때 지킬 것'·'답 끝에 적을 출처'를 따를 것. "
     "'빅데이터 인사이트는 뭐 하는 거야?'·'빅데이터 인사이트로 뭘 할 수 있어?'·'Insight 소개'·'인사이트 소개'라고 하거나 무엇을 할 수 있는지 물으면 get_metadata를 불러 '할 수 있는 일'을 그대로 보여 줄 것. "
-    "이 서비스에 없는 것(출발지·연령·성별·시간대·체류 시간·방문 목적)을 물으면, 다른 방법으로 답했더라도 그 답 끝에 한 번 "
+    "이 서비스에 없는 것(지역별 출발지·연령·성별·시간대·체류 시간·방문 목적)을 물으면, 다른 방법으로 답했더라도 그 답 끝에 한 번 "
     "'이런 자료나 기능이 있으면 좋겠다고 개발자에게 전달해 드릴까요? 보내 주신 의견은 서비스를 개선하는 데 참고한다고 합니다'라고 묻고, "
     "그러겠다고 할 때만 report_issue로 보낼 것."
 )
@@ -697,7 +697,7 @@ def _movement(
     except Exception:
         return {"error": "start_week·end_week 형식은 'YYYY.MM.N주차'(예: '2026.10.5주차')."}
     if a > b:
-        return {"error": "start_week가 end_week보다 늦다."}
+        return {"error": "시작이 끝보다 늦다(start·end 또는 기간의 앞뒤를 바꿀 것)."}
     if category == "전국" and not item:
         item = "계"
     if area != "전체" and (category != "시군구" or item):
@@ -750,7 +750,7 @@ def _movement(
         return {"error": "결과 없음. 이름 표기(list_regions), 기간, 유출은 2023년부터라는 점을 확인할 것."}
     out = {"단위": "일평균 이동 건수"}
     if category in ("시군구", "시도"):
-        out["세는 사람"] = f"관외 {direction}은 " + WHO_COUNTED
+        out["세는 사람"] = f"관외 {direction}: " + WHO_COUNTED
     if not start_week or a <= (2019011 if direction == "유입" else 2023011):
         out["자료 시작"] = ("주 단위 이동은 " + ("2019년 1월(유입)" if direction == "유입" else "2023년 1월(유출)") + "부터, "
                         "평소와 다른지 판정은 2023년 5월 말쯤부터, 날짜별 방문자(관광공사)는 그보다 뒤부터 있어요(자료마다 시작이 달라요).")
@@ -1228,7 +1228,7 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
         return feedback.cant({"error": "판정할 수 있는 자료가 없다. get_data_status로 자료 상태를 확인할 것."}, "판정 자료 없음")
     a0, b0 = a or first, b or last
     if a0 > b0:
-        return {"error": "start_week가 end_week보다 늦다."}
+        return {"error": "시작이 끝보다 늦다(기간의 앞뒤를 바꿀 것)."}
     lo, hi = max(a0, first), min(b0, last)
     if lo > hi:
         return {"error": f"물어본 기간({analysis.label(a0)} – {analysis.label(b0)})에는 판정한 주가 없다. "
@@ -1343,7 +1343,7 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
         "주의": [
             "원자료 확인 필요 구간인 주는 순위에서 뺐다.",
             "설·추석 같은 연휴 주(평일 공휴일이 이틀 이상 든 주 포함)는 이 순위에서 뺐다. 연휴 주에는 비교 지역들이 크고 "
-            "제각각 움직여 평소 등락의 배수가 부풀기 때문이다. 연휴 주에 크게 튄 곳은 week에 그 주를 넣어 한 주 순위로 따로 볼 것.",
+            "제각각 움직여 평소 등락의 배수가 부풀기 때문이다. 연휴 주에 크게 튄 곳은 period에 그 주(날짜 하나나 주차 하나)를 넣어 한 주 순위로 따로 볼 것.",
             "한 지역에서만 크게 튀고 이웃 지역이 반대로 움직였으면 원자료 처리 오류일 수도 있다. 이용자가 원하면 report_issue로 알릴 수 있다.",
         ],
         "자료 기준": _as_of(),
@@ -1548,7 +1548,8 @@ def rank_regions(period: Annotated[str, Field(description="지난 기간(날짜�
                  rank_from: Annotated[int, Field(description="몇 위부터(기본 1, 이어서 볼 때 결과의 안내대로)", ge=1)] = 1,
                  order: Annotated[str, Field(description="순서(비우면 기본). 평소 대비: '평소 등락 대비 (보정) 변화 순'(기본)·"
                                                          "'평소 유입 대비 증감률 순'·'평소 유입 대비 증감 건수 순'. 규모: "
-                                                         "'하루 평균 유입 건수'(기본)·'(주민 1명당) 하루 평균 유입 건수'")] = "") -> dict:
+                                                         "'하루 평균 유입 건수'(기본)·'(주민 1명당) 하루 평균 유입 건수', 적게 오는 곳은 "
+                                                         "'하루 평균 유입 건수 적은 순'·'(주민 1명당) 하루 평균 유입 건수 적은 순'")] = "") -> dict:
     """지난 기간에 전국·묶음 전체에서 고르는 순위(앞날 순위 없음, 정해진 지역 몇 곳 견주기는 compare_regions): 평소보다 크게 늘어난 곳, 또는 외지인이 많이 오는 곳·적게 오는 곳의 순위.
     '어느 축제가 가장 많이 몰려?'처럼 축제끼리 견주는 질문도 축제 때 크게 늘어난 지역·기간 순위로 답함.
     단위: [한 주 또는 기간 · 이동 건수(건) · 전국 순위]
@@ -1561,17 +1562,31 @@ def rank_regions(period: Annotated[str, Field(description="지난 기간(날짜�
     sw, ew, one = wb
     if sw and analysis.latest_inflow_week(db) and _order(sw) > analysis.latest_inflow_week(db):
         return {"error": "앞날 순위는 없다(지난 기간만). 다가올 때는 forecast_period로 지역마다."}
+    if not sw and basis == "규모":            # 설명대로 '비우면 가장 최근 주'(평소 대비와 같음)
+        sw = ew = _label(analysis.latest_inflow_week(db))
+        one = True
+    holiday_note = None
+    if period and not one and basis == "평소 대비":     # 설·추석 연휴처럼 여러 주인 명절·공휴일은 그날이 든 주 하나로(여러 주 순위는 연휴 주를 빼서 비어 버림)
+        import period as PD
+        p0 = _period(period)
+        if "error" not in p0 and p0.get("기준일"):
+            sw = ew = _label(PD.main_week(p0))
+            one = True
+            holiday_note = f"'{p0['이름']}' 기간이 여러 주라 {analysis.date_ko(PD.main_week(p0))}(그날이 든 주) 한 주 순위로 냈다."
     if basis == "규모":
         o = order or "하루 평균 유입 건수"
         if o not in movement.ORDERS:
-            return {"error": "규모 순위의 order는 '하루 평균 유입 건수' 또는 '(주민 1명당) 하루 평균 유입 건수'."}
+            return {"error": "규모 순위의 order는 '" + "'·'".join(movement.ORDERS) + "'."}
         return _movement("유입", "시군구", "", sw, ew, "", top, rank_from, area, o)
     o = order or analysis.ORDERS[0]
     if o not in analysis.ORDERS:
         return {"error": "평소 대비 순위의 order는 '" + "'·'".join(analysis.ORDERS) + "'."}
     top = min(int(top or 10), 30)
     if one or not sw:
-        return _unusual(week=sw, top=top, order=o, rank_from=rank_from, area=area)
+        r = _unusual(week=sw, top=top, order=o, rank_from=rank_from, area=area)
+        if holiday_note and isinstance(r, dict) and "error" not in r:
+            r = {"기간 안내": holiday_note, **r}
+        return r
     return _unusual(top=top, start_week=sw, end_week=ew, order=o, rank_from=rank_from, area=area)
 
 
@@ -1581,7 +1596,8 @@ def find_peak_periods(sido: Sido, sigungu: Sigungu,
                                                                "비우면 판정할 수 있는 전체")] = "",
                       basis: Annotated[RankBasis, Field(description="'평소 대비'(평소보다 크게 늘어난·줄어든 주) 또는 "
                                                                     "'규모'(그해 안에서 이동 건수가 가장 많았던 주)")] = "평소 대비",
-                      top: Top = 10,
+                      top: Annotated[int, Field(description="몇 개까지: 평소 대비는 늘어난 주·줄어든 주 각각, 규모는 해마다(1–30, 기본 10)",
+                                                ge=1, le=30)] = 10,
                       rank_from: UnusualFrom = 1,
                       order: UnusualOrder = "평소 등락 대비 (보정) 변화 순") -> dict:
     """한 지역에서 정한 기간 안에 사람이 몰렸던 때 고르기 — '○○군은 언제 많이 왔어?', '올해 ○○에 사람 몰린 주는?' ('보통·원래 언제'는 describe_region).
@@ -1726,7 +1742,7 @@ def forecast_period(sido: Sido, sigungu: Sigungu,
     wo = PD.main_week(p) or p["주차"][0]
     r = _compare_same_week(sido, sigungu, wo, 2)
     if "error" not in r and len(p["주차"]) > 1:
-        r = {**r, "주의": [f"'{p['이름']}'은 여러 주라 {_label(wo)}을 대표로 견줬다."] + r.get("주의", [])}
+        r = {**r, "주의": [f"'{p['이름']}' 기간이 여러 주라 {analysis.date_ko(wo)}(그날이 든 주)로 대표해 견줬다."] + r.get("주의", [])}
     return r
 
 
@@ -2085,8 +2101,13 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
             return {"안내": "그 기간에 열린 축제가 여럿이다. 이름을 골라 다시 부를 것.", "그 기간 축제": names[:20]}
         festival_name = names[0]
     F = festival.forecast(db, sido, sigungu, festival_name)
-    if "error" in F or "지난 회차" not in F:
-        return F if "error" in F else forecast_period(sido, sigungu, festival_name, "")
+    if "error" in F:
+        return F
+    if "지난 회차" not in F:              # 지난 일을 묻는 Tool이라 '처음 여는 축제' 예측 분포를 돌려주지 않음
+        listed = F.get("이 지역 축제(문체부 계획)") or []
+        return feedback.cant({"error": f"이 지역에서 '{festival_name}'의 지난 회차를 찾지 못했다(문체부 개최 계획 2023–2026 기준). "
+                                       "이름이 다르게 올랐을 수 있으니 아래 목록에서 골라 다시 부를 것. 아직 열린 적 없는 축제의 앞날은 forecast_period.",
+                              **({"이 지역 축제": listed} if listed else {})}, "축제 지난 회차 없음")
     if not rounds:
         return {"error": "그 기간에 열린 회차가 없다(앞날 회차는 forecast_period로)." if p else
                          "아직 열린 회차가 없다. 다가올 회차는 forecast_period로."}
@@ -2256,7 +2277,9 @@ def describe_region(sido: Sido, sigungu: Sigungu) -> dict:
         lunar = [w for w in ws if (hol.get(w["wo"]) or (0, 0, ""))[1] > 0 and w.get("dev") is not None]
         if lunar:
             out["설·추석 주 평소 대비(%)"] = [f"{analysis.date_ko(w['wo'])} {(hol[w['wo']][2] or '')}: "
-                                         f"{analysis._pct(w['dev']):+.1f}% {w['verdict']}" for w in lunar[-6:]]
+                                         f"평소 대비 {analysis._pct(w['dev']):+.1f}%"
+                                         + (f"(비교 지역 몫 뺀 보정 {analysis._pct(w['final']):+.1f}%)" if w.get("final") is not None else "")
+                                         + f" {w['verdict']}" for w in lunar[-6:]]
         strong = analysis._strong(ws, True)
         if strong:
             out["평소보다 많았던 때가 되풀이되는지"] = ("있음(서로 다른 두 해 이상 같은 때 '많음' 이상)"
