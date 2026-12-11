@@ -92,7 +92,7 @@ SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
 VERSION = "0.8.0"
-TOOLS_CHANGED = "2026-12-01"
+TOOLS_CHANGED = "2026-12-12"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast", "get_national_breakdown", "get_population",
          "get_metadata", "get_data_status", "list_regions", "report_issue", "compare_regions", "describe_region"]
