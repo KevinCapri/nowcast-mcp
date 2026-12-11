@@ -101,10 +101,10 @@ class CodesTest(unittest.TestCase):
                     "foreigners, commute_city)")
         con.executemany("INSERT INTO region_map VALUES(?,?,?,?,?,?,?,?,?,?)", ROWS)
         n_region, n_names = codes.build(con)
-        self.assertEqual(n_region, con.execute("SELECT COUNT(*) FROM region").fetchone()[0])
-        self.assertEqual(con.execute("SELECT COUNT(*) FROM region_lineage").fetchone()[0],
+        self.assertEqual(n_region, con.execute("SELECT COUNT(*) FROM c1_region").fetchone()[0])
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM c1a_lineage").fetchone()[0],
                          len(codes.load_lineage()))
-        self.assertEqual(con.execute("SELECT region_id FROM region_name WHERE name='함평군'").fetchone()[0], "12820")
+        self.assertEqual(con.execute("SELECT region_id FROM c2_region_name WHERE name='함평군'").fetchone()[0], "12820")
 
 
 

@@ -142,17 +142,17 @@ def build(con, lineage=None):
                        "FROM region_map").fetchall()
     lineage = load_lineage() if lineage is None else lineage
     region, names = build_rows(rows, lineage)
-    con.execute(f"CREATE TABLE region({', '.join(REGION_COLS)})")
-    con.executemany(f"INSERT INTO region VALUES({','.join('?' * len(REGION_COLS))})", region)
-    con.execute("CREATE INDEX region_k ON region(region_id)")
-    con.execute("CREATE INDEX region_n ON region(sido, sigungu)")
-    con.execute("CREATE TABLE region_lineage(date, kind, from_sido, from_sigungu, to_sido, to_sigungu)")
-    con.executemany("INSERT INTO region_lineage VALUES(?,?,?,?,?,?)",
+    con.execute(f"CREATE TABLE c1_region({', '.join(REGION_COLS)})")
+    con.executemany(f"INSERT INTO c1_region VALUES({','.join('?' * len(REGION_COLS))})", region)
+    con.execute("CREATE INDEX c1_region_k ON c1_region(region_id)")
+    con.execute("CREATE INDEX c1_region_n ON c1_region(sido, sigungu)")
+    con.execute("CREATE TABLE c1a_lineage(date, kind, from_sido, from_sigungu, to_sido, to_sigungu)")
+    con.executemany("INSERT INTO c1a_lineage VALUES(?,?,?,?,?,?)",
                     [(r["date"], r["kind"], r["from_sido"], r["from_sigungu"], r["to_sido"], r["to_sigungu"])
                      for r in lineage])
-    con.execute("CREATE TABLE region_name(name, region_id, ambiguous)")
-    con.executemany("INSERT INTO region_name VALUES(?,?,?)", names)
-    con.execute("CREATE INDEX region_name_k ON region_name(name)")
+    con.execute("CREATE TABLE c2_region_name(name, region_id, ambiguous)")
+    con.executemany("INSERT INTO c2_region_name VALUES(?,?,?)", names)
+    con.execute("CREATE INDEX c2_name_k ON c2_region_name(name)")
     return len(region), len(names)
 
 
@@ -202,9 +202,9 @@ def calendar_rows(holidays, start=dt.date(2019, 1, 1), end=None):
 def build_calendar(con):
     rows = con.execute("SELECT day, name FROM holidays").fetchall()
     cal = calendar_rows(rows)
-    con.execute("CREATE TABLE calendar(date, week_order, ym, dow, weekend, holiday, off, long_holiday)")
-    con.executemany("INSERT INTO calendar VALUES(?,?,?,?,?,?,?,?)", cal)
-    con.execute("CREATE INDEX calendar_w ON calendar(week_order)")
+    con.execute("CREATE TABLE c3_calendar(date, week_order, ym, dow, weekend, holiday, off, long_holiday)")
+    con.executemany("INSERT INTO c3_calendar VALUES(?,?,?,?,?,?,?,?)", cal)
+    con.execute("CREATE INDEX c3_calendar_w ON c3_calendar(week_order)")
     return len(cal)
 
 
@@ -241,9 +241,27 @@ def build_source(con):
         arrived = {}
     manual = json.loads(MANUAL_JSON.read_text(encoding="utf-8"))
     rows = source_rows(status, arrived, load_notes(), manual)
-    con.execute(f"CREATE TABLE source({', '.join(SOURCE_COLS)})")
-    con.executemany(f"INSERT INTO source VALUES({','.join('?' * len(SOURCE_COLS))})", rows)
+    con.execute(f"CREATE TABLE c4_source({', '.join(SOURCE_COLS)})")
+    con.executemany(f"INSERT INTO c4_source VALUES({','.join('?' * len(SOURCE_COLS))})", rows)
     return len(rows)
+
+
+# ---------- 한 번에 만들기 (servicedb) ----------
+TABLES = ("c1_region", "c1a_lineage", "c2_region_name", "c3_calendar", "c4_source", "c5_designation",
+          "c6_neighbor", "c7_station")
+
+
+def build_all(con):
+    """service.db 만드는 중에 코드층 표 여덟 개를 만든다(표 이름 c1_…c7_). 서비스는 아직 읽지 않음 — 결과 그대로.
+    돌려줌: 표마다 줄 수 + region_id로 못 바꾼 이름."""
+    n_region, n_names = build(con)
+    region = con.execute("SELECT * FROM c1_region").fetchall()
+    out = {"c1_region": n_region, "c2_region_name": n_names, "c3_calendar": build_calendar(con),
+           "c4_source": build_source(con)}
+    links = build_links(con, region)
+    out.update({"c5_designation": links["designation"], "c6_neighbor": links["neighbor"],
+                "c7_station": links["station"], "못 바꾼 이름": links["못 바꾼 이름"]})
+    return out
 
 
 # ---------- 이름 → region_id (C5–C7 공통) ----------
@@ -314,11 +332,11 @@ def build_links(con, region):
     except Exception:  # noqa: BLE001
         st_src = []
     st, m7 = station_rows(idx, st_src)
-    con.execute("CREATE TABLE designation(region_id, kind, vitality_plus, start_date, end_date)")
-    con.executemany("INSERT INTO designation VALUES(?,?,?,?,?)", des)
-    con.execute("CREATE TABLE neighbor(region_id, peer_id, relation, rank)")
-    con.executemany("INSERT INTO neighbor VALUES(?,?,?,?)", nb)
-    con.execute("CREATE TABLE station(region_id, stn, stn_name, how)")
-    con.executemany("INSERT INTO station VALUES(?,?,?,?)", st)
+    con.execute("CREATE TABLE c5_designation(region_id, kind, vitality_plus, start_date, end_date)")
+    con.executemany("INSERT INTO c5_designation VALUES(?,?,?,?,?)", des)
+    con.execute("CREATE TABLE c6_neighbor(region_id, peer_id, relation, rank)")
+    con.executemany("INSERT INTO c6_neighbor VALUES(?,?,?,?)", nb)
+    con.execute("CREATE TABLE c7_station(region_id, stn, stn_name, how)")
+    con.executemany("INSERT INTO c7_station VALUES(?,?,?,?)", st)
     return {"designation": len(des), "neighbor": len(nb), "station": len(st),
             "못 바꾼 이름": sorted(set(m5) | set(m6) | set(m7))}
