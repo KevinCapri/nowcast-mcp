@@ -893,6 +893,10 @@ def analyze_region_week(sido: Sido, sigungu: Sigungu, week: Week) -> dict:
         analysis.week_dates(wo)
     except Exception:
         return {"error": "week 형식은 'YYYY.MM.N주차'(예: '2026.01.3주차')."}
+    return _analyze_week_checked(sido, sigungu, wo)
+
+
+def _analyze_week_checked(sido, sigungu, wo):
     # 0.7.0 C3: 아직 자료가 없는 주(11-27 TEST '양평 지난주 분석'에서 오류 문구만 나감) — find_unusual_regions(#135)와 같은 안내
     with timing.step("최신 주 확인"):   # 0.8.0: 단계 밖 시간 찾기(결과 그대로)
         latest = analysis.latest_inflow_week(db)
@@ -1014,19 +1018,52 @@ def _same_weeks_calc(wo, years_back):
     return tag, out
 
 
+Period = Annotated[str, Field(description="기간: 날짜 '2025-10-03', 날짜 범위 '2025-10-03~2025-10-09', 주차 '2025.10.1주차'"
+                                             "(월–일, 그 주 목요일이 속한 달로 셈), 달 '2025-10', 명절·공휴일 '2025 추석'·'광복절', "
+                                             "계절·철 '2025 단풍철'·'휴가철'")]
+
+
+def _period(text):
+    import period
+    import kst
+    return period.resolve(text, db, kst.today(), key=_service())
+
+
 @mcp.tool(annotations=READ_ONLY)
-def compare_same_week(sido: Sido, sigungu: Sigungu, week: Week,
-                      years_back: Annotated[int, Field(description="몇 해 전까지 견줄지(1–3)", ge=1, le=3)] = 2) -> dict:
-    """한 시군구의 한 주를 지난 해들 같은 주와 '평소 대비 증감률'끼리 견준다 — '올해 추석에 작년보다 사람 많이 왔어?', '귀향객 많았어?', '올여름 작년보다 붐볐어?'.
-    단위: [한 주를 해마다 · 이동 건수(건) · 평소 대비 %끼리 비교]
-    - 같은 주는 52주 전(월–일이 같음), 설·추석 주는 그해 설·추석 주끼리 맞춘다. 이동 건수 원값은 해마다 바탕(통신사 가입자 등)이 달라 직접 견주지 않는다.
-    - 아직 자료가 없는 앞으로의 주도 넣을 수 있다: 지난 해들 같은 주와 그 주에 잡힌 일정을 돌려줘 '연말엔 어떨까' 같은 앞날 추론의 근거가 된다(결과의 '앞날 참고'를 따름).
-    - 한 주 판정은 analyze_region_week, 축제 회차끼리 견주기는 forecast_festival, 몇 주–몇 달 흐름은 get_movement."""
+def compare_past_years(sido: Sido, sigungu: Sigungu, period: Period,
+                       years_back: Annotated[int, Field(description="몇 해 전까지 견줄지(1–3)", ge=1, le=3)] = 2) -> dict:
+    """한 지역의 같은 때를 작년·해마다와 견줌 ("작년보다 많았어?", "해마다 늘었어?").
+    단위: [그 때를 해마다 · 평소 대비 %끼리 비교]
+    - 같은 주는 52주 전(월–일이 같음), 설·추석은 그해 설·추석 주끼리 맞춘다. 명절·공휴일은 그날이 든 주로 견준다.
+    - 아직 자료가 없는 앞날도 넣을 수 있다: 지난 해들 같은 때와 그때 잡힌 일정을 돌려준다(예측값 아님).
+    - 한 기간 판정은 analyze_period, 축제 회차끼리는 check_festival_visitors, 여러 주 흐름은 get_trend."""
+    import period as PD
+    p = _period(period)
+    if "error" in p:
+        return {"error": p["error"]}
+    years_back = max(1, min(3, int(years_back)))
+    wo = PD.main_week(p)
+    if wo is not None:
+        return _compare_same_week(sido, sigungu, wo, years_back)
+    weeks = p["주차"]
+    if len(weeks) > 6:
+        return {"error": f"'{p['이름']}'은 {len(weeks)}주라 해마다 견주기엔 길다. 한 주·명절·6주 안의 기간으로 묻거나, "
+                         "여러 주 흐름은 get_trend로."}
+    rows = [_compare_same_week(sido, sigungu, w, years_back) for w in weeks]
+    bad = [r for r in rows if "error" in r]
+    if len(bad) == len(rows):
+        return bad[0]
+    return {"지역": f"{sido} {sigungu}", "기간": p["이름"],
+            "주별": [r for r in rows if "error" not in r],
+            "읽는 법": "기간이 여러 주라 주마다 해마다 견줬다. 주마다 '요약'을 함께 보고 말할 것.",
+            "출처": SOURCE}
+
+
+def _compare_same_week(sido, sigungu, wo, years_back):
     try:
-        wo = _order(week)
         analysis.week_dates(wo)
     except Exception:
-        return {"error": "week 형식은 'YYYY.MM.N주차'(예: '2026.01.3주차')."}
+        return {"error": "주차를 읽지 못했다."}
     years_back = max(1, min(3, int(years_back)))
     keep = ("기간(월–일)", "판정", "평소 유입 대비 증감률(%)", "(비교 지역 몫 뺀) 보정한 증감률(%)", "이 지역 공휴일 반응(%)", "보정한 증감률(%)",
             MULT, "그 주 하루 평균 유입 건수", "프로야구 홈경기 몫 추정(%)")
@@ -1036,7 +1073,7 @@ def compare_same_week(sido: Sido, sigungu: Sigungu, week: Week,
         P = analysis.prepare(db, sido, sigungu)      # 해마다 같은 지역이라 판정 재료는 한 번만(2026-11-23)
 
     def one(w, how):
-        r = _analyze_region_week(sido, sigungu, w, light=True, P=P) if P else analyze_region_week(sido, sigungu, _label(w))
+        r = _analyze_region_week(sido, sigungu, w, light=True, P=P) if P else _analyze_week_checked(sido, sigungu, w)
         row = {"주차": _label(w), "견준 방식": how}
         if "error" in r:
             row["없음"] = r["error"]
