@@ -1444,12 +1444,12 @@ def find_unusual_regions(week: OneWeek = "", top: Top = 10, start_week: StartWee
 
 
 @mcp.tool(annotations=READ_ONLY)
-def estimate_life_pop(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
+def get_population(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
                       end_month: Annotated[str, Field(description="끝 달 'YYYY-MM'. 비우면 year_month 한 달만. "
                                                       "여러 달·'전체 기간'은 한 번에 넣을 것(최대 36개월)")] = "",
                       with_estimate: Annotated[bool, Field(description="공표된 달에도 추정값과 공표와의 차이(%)를 함께 "
                                                            "보여 줄지. 이용자가 원할 때만 켬")] = False) -> dict:
-    """시군구 생활인구(그 지역에 살거나 머문 사람 수, 명)와 주민등록인구·등록외국인(공표 값)을 돌려준다 — '○○군 지난달 생활인구는?', '○○구 주민등록인구 몇 명이야?'. 생활인구가 아직 공표되지 않은 달은 이동 자료로 가늠한 비공식 참고 추정 범위를 준다.
+    """생활인구(추정·공표)와 주민등록인구·등록외국인 — '○○군 지난달 생활인구는?', '○○구 주민등록인구 몇 명이야?'. 생활인구(그 지역에 살거나 머문 사람 수, 명)가 아직 공표되지 않은 달은 이동 자료로 가늠한 비공식 참고 추정 범위를 준다.
     단위: [달 · 생활인구 참고 추정(명) · 주민등록인구·등록외국인 공표 값]
     - 이미 공표된 달은 공표 값을 준다(추정하지 않음). 여러 달은 year_month(시작)·end_month(끝)로 한 번에 부른다(최대 36개월, 'YYYY-MM').
     - with_estimate=True면 공표된 달에도 '그 전 달까지만 알았다면' 낸 추정과 공표 값의 차이를 붙인다(이용자가 원할 때만).
@@ -1492,17 +1492,37 @@ def estimate_life_pop(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
 
 
 @mcp.tool(annotations=READ_ONLY)
-def forecast_festival(sido: Sido, sigungu: Sigungu, festival_name: str = "", start_date: str = "", end_date: str = "") -> dict:
-    """지역 축제가 열리는 주에 외부에서 들어오는 이동이 얼마나 늘지(상승률 %) 지난 회차로 예측하고, 지난 회차들의 상승률 표를 돌려준다 — '○○축제 때 외부 유입 얼마나 늘까?', '작년 축제 때보다 늘었어?'.
-    단위: [축제 주 · 이동 건수(건) 상승률(%) 예측 · 방문자 수 예측 아님]
-    - 예측은 이동 건수의 상승률(100km 밖 비교 지역 몫을 뺀 값)이다. 지난 축제에 하루 몇 명 왔나는 get_datalab_daily.
-    - festival_name을 비우면 그 지역 축제 목록을 준다. start_date·end_date(YYYY-MM-DD)에 올해 일정을 넣으면 연휴·공휴일 겹침 경고를 붙인다.
-    - 처음 여는 축제는 비교 지역 축제들의 낮은 신뢰도 참고 범위를 준다."""
-    r = festival.forecast(db, sido, sigungu, festival_name, start_date, end_date)
-    if "error" not in r:
-        r["자료 기준"] = _as_of()
-        return _answer(r, "festival", "축제 일정: 문화체육관광부 지역축제 개최 계획, 언론 보도 / "
-                       + SOURCE.removeprefix("출처: "), calc=True)
+def forecast(sido: Sido, sigungu: Sigungu,
+             festival_name: Annotated[str, Field(description="축제 이름(일부만 써도 됨). 비우고 period도 비우면 그 지역 축제 목록")] = "",
+             period: Annotated[str, Field(description="앞날 기간(날짜·주차·달·명절·계절 이름, 예: '2027 설', '2026-12-24~2026-12-27'). "
+                                                      "축제면 올해 일정을 넣어 연휴·공휴일 겹침을 봄")] = "") -> dict:
+    """앞으로: 다가올 축제는 참고 범위, 그 밖의 앞날은 지난해 같은 때와 그 주 일정까지 — '○○축제 때 외부 유입 얼마나 늘까?', '이번 설에 ○○ 붐빌까?'.
+    단위: [축제 주 · 이동 건수(건) 상승률(%) 참고 범위 · 방문자 수 예측 아님]
+    - 축제 예측은 이동 건수의 상승률(100km 밖 비교 지역 몫을 뺀 값)이다. 처음 여는 축제는 비교 지역 축제들의 낮은 신뢰도 참고 범위.
+    - 축제가 아닌 앞날은 숫자 예측 없이 지난 해들 같은 때의 판정과 그때 잡힌 일정을 준다.
+    - 지난 일(작년 축제 때 몇 명 왔나·붐볐나)은 check_festival_visitors, 지난 기간 판정은 analyze_period."""
+    p = None
+    if period:
+        p = _period(period)
+        if "error" in p:
+            return {"error": p["error"]}
+    if festival_name or not p:
+        st, en = (p["시작"].isoformat(), p["끝"].isoformat()) if p else ("", "")
+        r = festival.forecast(db, sido, sigungu, festival_name, st, en)
+        if "error" not in r:
+            r["자료 기준"] = _as_of()
+            return _answer(r, "festival", "축제 일정: 문화체육관광부 지역축제 개최 계획, 언론 보도 / "
+                           + SOURCE.removeprefix("출처: "), calc=True)
+        return r
+    import period as PD
+    latest = analysis.latest_inflow_week(db) or 0
+    if p["주차"][0] <= latest:
+        return {"error": f"'{p['이름']}'은 이미 지난 때다(자료는 {_label(latest)}까지). 지난 기간은 analyze_period, "
+                         "해마다 견주기는 compare_past_years로."}
+    wo = PD.main_week(p) or p["주차"][0]
+    r = _compare_same_week(sido, sigungu, wo, 2)
+    if "error" not in r and len(p["주차"]) > 1:
+        r = {**r, "주의": [f"'{p['이름']}'은 여러 주라 {_label(wo)}을 대표로 견줬다."] + r.get("주의", [])}
     return r
 
 
@@ -1777,13 +1797,21 @@ def report_issue(message: str,
 
 
 @mcp.tool(annotations=READ_ONLY)
-def get_region_calendar(sido: Sido, sigungu: Sigungu, start: str, end: str = "") -> dict:
-    """한 시군구의 한 기간에 있었던 일(공휴일·축제·대형 행사·큰 공연·프로야구 홈경기·벚꽃·단풍)을 주별로 모아, 주마다 외부에서 들어온 이동이 평소보다 많았는지와 날씨를 함께 돌려준다 — '○○에 10월에 무슨 행사 있었어? 그때 사람 많이 왔어?', '올해 ○○축제 때 붐볐어?'.
+def get_events(sido: Sido, sigungu: Sigungu, period: Period) -> dict:
+    """지난 기간에 있었던 일: 공연·축제·행사 일정, 공휴일, 그때 날씨(예보 없음). 원인을 단정하지 않고 '같은 시기에 있었던 일'로 — "그때 무슨 일 있었어?", "왜 늘었어?".
     단위: [주별 · 일정 목록 + 그 주 이동 건수(건)]
-    - 달마다 그 지역 주요 유료관광지 방문객(명, 약 5개월 늦게 나옴)도 준다.
-    - start·end는 'YYYY-MM-DD' 또는 'YYYY-MM'. start만 'YYYY-MM'이면 그 달 전체, 날짜 하나면 그 주. 한 번에 1년까지, 석 달 이상이면 달별로 먼저.
-    - '자료 기준' 뒤의 일은 없다. 빠진 일정은 웹 검색으로 보태도 된다(출처는 나눔).
-    - 한 주만 자세히는 analyze_region_week, 벚꽃·단풍 날짜만은 get_bloom_foliage, 날짜별 사람 수는 get_datalab_daily. sido·sigungu는 list_regions로 확인한 이름."""
+    - 주마다 외부에서 들어온 이동이 평소보다 많았는지와 날씨, 달마다 그 지역 주요 유료관광지 방문객(명, 약 5개월 늦게 나옴)도 준다.
+    - 한 번에 1년까지, 석 달 이상이면 달별로 먼저. '자료 기준' 뒤의 일은 없다. 빠진 일정은 웹 검색으로 보태도 된다(출처는 나눔).
+    - 한 기간 판정은 analyze_period, 축제 때 몇 명 왔나는 check_festival_visitors, 벚꽃·단풍 날짜만은 get_bloom_foliage."""
+    p = _period(period)
+    if "error" in p:
+        return {"error": p["error"]}
+    if p["종류"] == "달":
+        start, end = p["이름"], ""
+    elif p["종류"] in ("날", "주", "공휴일"):
+        start, end = p["시작"].isoformat(), ""
+    else:
+        start, end = p["시작"].isoformat(), p["끝"].isoformat()
     r = regioncal.region_calendar(db, sido, sigungu, start, end)
     return _answer(r, "calendar", "일정: 한국천문연구원 특일 정보, 문화체육관광부 지역축제 개최 계획, 언론 보도, 한국야구위원회(KBO) 경기 기록, 한국문화관광연구원 관광자원통계, "
                    "기상청 계절관측·종관기상관측, (재)예술경영지원센터 공연예술통합전산망(www.kopis.or.kr), 정부·주최 측 발표 / " + SOURCE.removeprefix("출처: "),
