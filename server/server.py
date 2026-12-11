@@ -894,7 +894,8 @@ def analyze_region_week(sido: Sido, sigungu: Sigungu, week: Week) -> dict:
     except Exception:
         return {"error": "week 형식은 'YYYY.MM.N주차'(예: '2026.01.3주차')."}
     # 0.7.0 C3: 아직 자료가 없는 주(11-27 TEST '양평 지난주 분석'에서 오류 문구만 나감) — find_unusual_regions(#135)와 같은 안내
-    latest = analysis.latest_inflow_week(db)
+    with timing.step("최신 주 확인"):   # 0.8.0: 단계 밖 시간 찾기(결과 그대로)
+        latest = analysis.latest_inflow_week(db)
     if latest and wo > latest:
         return {"error": f"아직 자료가 없는 주예요(나우캐스트는 주가 끝나고 약 11일 뒤 나옴). 가장 최근 주는 "
                          f"{analysis.date_ko(latest)}({_label(latest)}). '지난주'를 물으면 이 주로 다시 부를 것."}
@@ -916,15 +917,16 @@ def _analyze_region_week(sido, sigungu, wo, light=False, P=None):
                 hd = set()
         with timing.step("곁가지(축제·야구·벚꽃·행사·시설·공연)"):
             _addons(r, sido, sigungu, wo, mon, hd, light)
-        st = None if daily.paused("weather_attach") else safe.call("날씨 관측소", daily.station, db, sido, sigungu)
-        if st:
-            wl = safe.call("그 주 날씨", daily.week_weather, db, st[0], [wo], default={})
-            if wl.get(wo):
-                r["그 주 날씨(기상청 관측, 원인 단정 금지)"] = wl[wo]
-                r["날씨 관측소"] = f"{st[1]}({st[0]}), {st[2]}. 관측소 값이라 산간·해안은 실제와 다를 수 있음"
-            dl_ = safe.call("날마다 날씨", daily.daily_lines, db, st[0], mon, mon + dt.timedelta(days=6), default=[])
-            if dl_:
-                r["날마다 날씨(기상청 관측, 원인 단정 금지)"] = dl_
+        with timing.step("날씨(관측소·그 주·날마다)"):   # 0.8.0: 단계 밖 시간 찾기(결과 그대로)
+            st = None if daily.paused("weather_attach") else safe.call("날씨 관측소", daily.station, db, sido, sigungu)
+            if st:
+                wl = safe.call("그 주 날씨", daily.week_weather, db, st[0], [wo], default={})
+                if wl.get(wo):
+                    r["그 주 날씨(기상청 관측, 원인 단정 금지)"] = wl[wo]
+                    r["날씨 관측소"] = f"{st[1]}({st[0]}), {st[2]}. 관측소 값이라 산간·해안은 실제와 다를 수 있음"
+                dl_ = safe.call("날마다 날씨", daily.daily_lines, db, st[0], mon, mon + dt.timedelta(days=6), default=[])
+                if dl_:
+                    r["날마다 날씨(기상청 관측, 원인 단정 금지)"] = dl_
         r["함께 볼 것"] = ["get_datalab_daily(그 주 날짜별 외지인 방문자(명). 관광공사 값이 아직 없는 최근 날은 이 서비스의 추정 범위)"]
         with timing.step("원자료 의심 구간"):
             sus = safe.call("원자료 의심 구간", analysis.suspect, sido, sigungu, wo)
