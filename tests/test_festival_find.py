@@ -20,3 +20,14 @@ for r in F.FEST:
     new = {x["fid"] for x in F.find(r["sido"], r["sigungu"], r["name"])}
     assert old <= new, (r["sigungu"], r["name"])
 print("축제 이름 맞추기 시험 통과")
+
+
+# 0.8.0 별명 표(festival_alias.csv): 못 찾을 때만 별명으로 — 찾던 결과는 그대로
+import festival as _F  # noqa: E402
+for _a, _sd, _sg, _want in [("함평국화축제", "전라남도", "함평군", "국향대전"), ("진해벚꽃축제", "경상남도", "창원시 진해구", "진해군항제"),
+                            ("보성녹차축제", "전라남도", "보성군", "다향"), ("하회탈축제", "경상북도", "안동시", "탈춤")]:
+    _ns = {r["name"] for r in _F.find(_sd, _sg, _a)}
+    assert _ns and all(_want in n for n in _ns), (_a, _ns)
+assert {r["name"] for r in _F.find("서울특별시", "영등포구", "여름축제")} == {"제3회 영등포구 여름축제 대피서"}
+print("별명 표 시험 통과")
+

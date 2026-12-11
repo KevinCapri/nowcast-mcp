@@ -94,7 +94,33 @@ def core(name, rw=()):
     return s
 
 
+def _load_alias():
+    """별명 표(festival_alias.csv): 실제 이름과 글자가 안 겹치게 부르는 축제(함평 국화축제 → 대한민국 국향대전 등). 0.8.0."""
+    out = {}
+    try:
+        with open(Path(__file__).with_name("festival_alias.csv"), encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                out.setdefault(A.canon(r["sido"], r["sigungu"]), []).append((norm(r["alias"]), r["official"]))
+    except Exception as e:  # noqa: BLE001
+        safe.bad_row("festival_alias.csv", {}, e)
+    return out
+
+
+ALIAS = _load_alias()
+
+
 def find(sido, sigungu, name=""):
+    hit = _find(sido, sigungu, name)
+    if hit or not name:
+        return hit
+    q = norm(name)
+    for a, official in ALIAS.get(A.canon(sido, sigungu), []):   # 못 찾을 때만 별명 표로(찾던 결과는 그대로)
+        if a and a in q:
+            return _find(sido, sigungu, official)
+    return hit
+
+
+def _find(sido, sigungu, name=""):
     c = A.canon(sido, sigungu)
     here = [r for r in FEST if A.canon(r["sido"], r["sigungu"]) == c]
     if not name:
