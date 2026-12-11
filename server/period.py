@@ -161,9 +161,9 @@ def resolve(text, db, today=None, key=None):
     if "–" in t:
         a, _, b = t.partition("–")
         wa, wb = resolve(a, db, today, key), resolve(b, db, today, key) if b.strip() else None
-        if "주차" in a and wb and "error" not in wa and "error" not in wb and wa["종류"] == wb["종류"] == "주":
-            if wa["시작"] > wb["시작"]:
-                return {"error": f"'{s}'의 시작 주가 끝 주보다 늦다."}
+        if wb and "error" not in wa and "error" not in wb:          # 주차·달·명절 등 무엇끼리든 '앞의 시작 ~ 뒤의 끝'
+            if wa["시작"] > wb["끝"]:
+                return {"error": f"'{s}'의 시작이 끝보다 늦다."}
             return _span("기간", f"{wa['이름']}–{wb['이름']}", wa["시작"], wb["끝"])
         da, db_ = _date(a), _date(b)
         if da and db_ and da <= db_:
@@ -171,6 +171,10 @@ def resolve(text, db, today=None, key=None):
     d = _date(t)
     if d:
         return _span("날", d.isoformat(), d, d)
+    m = re.fullmatch(r"(\d{4})\s*년?", t)
+    if m:
+        y = int(m[1])
+        return _span("기간", f"{y}년", dt.date(y, 1, 1), dt.date(y, 12, 31))
     m = re.fullmatch(r"(\d{4})\s*[-./년]\s*(\d{1,2})\s*월?", t)
     if m and 1 <= int(m[2]) <= 12:
         y, mo = int(m[1]), int(m[2])
