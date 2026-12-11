@@ -12,6 +12,10 @@ region_map(받기가 만드는 지역 연결표)과 region_lineage.csv(행정구
 - C2 region_name: 부르는 이름 → region_id(같은 이름이 여러 곳이면 여러 줄, 모호 표시).
 - C4 source: 자료 하나 = 단위·최신·들어온 날·받은 시각·실패 여부(받기가 쓰는 source_status·source_arrived) +
   지역 단위·단절 구간·'외국인' 뜻(source_notes.csv, 손으로) + 손 자료의 출처·다음 갱신(manual_sources.json).
+- C5 designation: 지역 × 지정 종류(인구감소·관심) × 기간 (depop_regions.csv)
+- C6 neighbor: 지역 × 짝 지역 × 관계(비슷한 곳 peer·멀리 떨어진 비슷한 곳 far, 순서) (region_peers.csv)
+- C7 station: 지역 → 기상 관측소 (station_map 표)
+  C5–C7은 지금 있는 표를 region_id로 옮긴 것 — 이름이 시기에 따라 다른 곳(전남·광주·군위)은 id_of가 다른 표기로도 찾음.
 - C3 calendar: 날짜 하루 = 나우캐스트 주차·달·요일·주말·공휴일 이름·연휴(주말·공휴일이 사흘 넘게 이어진 묶음).
 
 나우캐스트는 개편을 주 경계로 끊는다(부천 일반구는 2024-01-01 설치인데 2024.02.1주차부터). 날짜 기간은 lineage의 날짜,
@@ -240,3 +244,80 @@ def build_source(con):
     con.execute(f"CREATE TABLE source({', '.join(SOURCE_COLS)})")
     con.executemany(f"INSERT INTO source VALUES({','.join('?' * len(SOURCE_COLS))})", rows)
     return len(rows)
+
+
+# ---------- 이름 → region_id (C5–C7 공통) ----------
+_ALT_SIDO = {"전라남도": ("전남광주통합특별시",), "광주광역시": ("전남광주통합특별시",),
+             "전남광주통합특별시": ("전라남도", "광주광역시"), "경상북도": ("대구광역시",), "대구광역시": ("경상북도",)}
+
+
+def id_index(region):
+    return {(r[3], r[4]): r[0] for r in region if r[1] in ("시군구", "시")}
+
+
+def id_of(idx, sido, sigungu):
+    rid = idx.get((sido, sigungu))
+    if rid is None:
+        for alt in _ALT_SIDO.get(sido, ()):
+            rid = idx.get((alt, sigungu))
+            if rid is not None:
+                break
+    return rid
+
+
+def designation_rows(idx, path=HERE / "depop_regions.csv"):
+    out, miss = [], []
+    with open(path, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            rid = id_of(idx, r["sido"], r["sigungu"])
+            (out if rid else miss).append((rid, r["kind"], int(r["vitality_plus"] or 0), r["start"], r["end"])
+                                          if rid else (r["sido"], r["sigungu"]))
+    return out, miss
+
+
+def neighbor_rows(idx, path=HERE / "region_peers.csv"):
+    out, miss = [], []
+    with open(path, encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            me = id_of(idx, r["sido"], r["sigungu"])
+            if me is None:
+                miss.append((r["sido"], r["sigungu"]))
+                continue
+            for rel in ("peer", "far"):
+                col = "peers" if rel == "peer" else "far"
+                for i, p in enumerate([x for x in (r.get(col) or "").split(";") if x], 1):
+                    sd, sg = p.split(" ", 1)
+                    pid = id_of(idx, sd, sg)
+                    if pid is None:
+                        miss.append((sd, sg))
+                        continue
+                    out.append((me, pid, rel, i))
+    return out, miss
+
+
+def station_rows(idx, rows):
+    out, miss = [], []
+    for sd, sg, stn, name, how in rows:
+        rid = id_of(idx, sd, sg)
+        (out if rid else miss).append((rid, stn, name, how) if rid else (sd, sg))
+    return out, miss
+
+
+def build_links(con, region):
+    """C5·C6·C7을 만든다. 이름을 region_id로 못 바꾼 줄은 빼고 (시도, 시군구) 목록으로 돌려줌 — 만들기 요약에 남김."""
+    idx = id_index(region)
+    des, m5 = designation_rows(idx)
+    nb, m6 = neighbor_rows(idx)
+    try:
+        st_src = con.execute("SELECT sido, sigungu, stn, stn_name, how FROM station_map").fetchall()
+    except Exception:  # noqa: BLE001
+        st_src = []
+    st, m7 = station_rows(idx, st_src)
+    con.execute("CREATE TABLE designation(region_id, kind, vitality_plus, start_date, end_date)")
+    con.executemany("INSERT INTO designation VALUES(?,?,?,?,?)", des)
+    con.execute("CREATE TABLE neighbor(region_id, peer_id, relation, rank)")
+    con.executemany("INSERT INTO neighbor VALUES(?,?,?,?)", nb)
+    con.execute("CREATE TABLE station(region_id, stn, stn_name, how)")
+    con.executemany("INSERT INTO station VALUES(?,?,?,?)", st)
+    return {"designation": len(des), "neighbor": len(nb), "station": len(st),
+            "못 바꾼 이름": sorted(set(m5) | set(m6) | set(m7))}
