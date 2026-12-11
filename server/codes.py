@@ -10,11 +10,13 @@ region_map(받기가 만드는 지역 연결표)과 region_lineage.csv(행정구
   '시' 층(일반구를 가진 시)은 구 코드의 끝자리를 0으로 한 코드(수원 41111 → 41110), 시도는 앞 두 자리 + 000, 전국은 00000.
 - C1a region_lineage: 옛 지역 → 새 지역, 날짜, 종류(나뉨·합침·소속 바뀜·시도 이름 바뀜). 긴 흐름이 끊기지 않게 잇는 데 씀.
 - C2 region_name: 부르는 이름 → region_id(같은 이름이 여러 곳이면 여러 줄, 모호 표시).
+- C3 calendar: 날짜 하루 = 나우캐스트 주차·달·요일·주말·공휴일 이름·연휴(주말·공휴일이 사흘 넘게 이어진 묶음).
 
 나우캐스트는 개편을 주 경계로 끊는다(부천 일반구는 2024-01-01 설치인데 2024.02.1주차부터). 날짜 기간은 lineage의 날짜,
 주차 기간은 region_map의 a·b를 그대로 둔다 — 둘이 다를 수 있다는 걸 표가 그대로 보여 준다.
 """
 import csv
+import datetime as dt
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -144,3 +146,55 @@ def build(con, lineage=None):
     con.executemany("INSERT INTO region_name VALUES(?,?,?)", names)
     con.execute("CREATE INDEX region_name_k ON region_name(name)")
     return len(region), len(names)
+
+
+# ---------- C3 달력 ----------
+def week_order(d):
+    """나우캐스트 주차(pipeline/common.py week_label과 같은 규칙): 월~일, 그 주 목요일이 속한 달(2022년만 수요일)."""
+    mon = d - dt.timedelta(days=d.weekday())
+    wed = mon + dt.timedelta(days=2)
+    k = wed if wed.year == 2022 else mon + dt.timedelta(days=3)
+    return k.year * 1000 + k.month * 10 + (k.day - 1) // 7 + 1
+
+
+def calendar_rows(holidays, start=dt.date(2019, 1, 1), end=None):
+    """holidays: [(day 'YYYY-MM-DD', 이름)] (nowcast.db holidays 표). 날마다 한 줄:
+    (date, week_order, ym, dow 0=월, weekend, holiday 이름 또는 '', off(쉬는 날), long_holiday 연휴 이름 또는 '')."""
+    names = {}
+    for day, name in holidays:
+        names.setdefault(day, set()).add(name)
+    if end is None:
+        end = dt.date(max((int(d[:4]) for d in names), default=start.year), 12, 31)
+    days = []
+    d = start
+    while d <= end:
+        k = d.isoformat()
+        hol = ",".join(sorted(names.get(k, ())))
+        days.append([k, week_order(d), d.year * 100 + d.month, d.weekday(), int(d.weekday() >= 5), hol,
+                     int(d.weekday() >= 5 or bool(hol)), ""])
+        d += dt.timedelta(days=1)
+    i = 0
+    while i < len(days):                                   # 쉬는 날이 사흘 넘게 이어지고 공휴일이 끼면 연휴
+        if not days[i][6]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(days) and days[j + 1][6]:
+            j += 1
+        run = days[i:j + 1]
+        hol = sorted({n for r in run for n in r[5].split(",") if n})
+        if len(run) >= 3 and hol:
+            label = "·".join(hol)
+            for r in run:
+                r[7] = label
+        i = j + 1
+    return [tuple(r) for r in days]
+
+
+def build_calendar(con):
+    rows = con.execute("SELECT day, name FROM holidays").fetchall()
+    cal = calendar_rows(rows)
+    con.execute("CREATE TABLE calendar(date, week_order, ym, dow, weekend, holiday, off, long_holiday)")
+    con.executemany("INSERT INTO calendar VALUES(?,?,?,?,?,?,?,?)", cal)
+    con.execute("CREATE INDEX calendar_w ON calendar(week_order)")
+    return len(cal)

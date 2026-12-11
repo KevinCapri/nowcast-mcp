@@ -107,5 +107,29 @@ class CodesTest(unittest.TestCase):
         self.assertEqual(con.execute("SELECT region_id FROM region_name WHERE name='함평군'").fetchone()[0], "12820")
 
 
+
+class CalendarTest(unittest.TestCase):
+    def test_week_rule_same_as_pipeline(self):
+        import datetime as dt
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pipeline"))
+        from common import week_label
+        d = dt.date(2019, 1, 1)
+        while d <= dt.date(2027, 12, 31):
+            self.assertEqual(codes.week_order(d), week_label(d)[1], d)
+            d += dt.timedelta(days=1)
+
+    def test_long_holiday(self):
+        import datetime as dt
+        hol = [("2025-10-03", "개천절"), ("2025-10-05", "추석"), ("2025-10-06", "추석"), ("2025-10-07", "추석"),
+               ("2025-10-08", "대체공휴일"), ("2025-10-09", "한글날"), ("2025-12-25", "기독탄신일")]
+        cal = {r[0]: r for r in codes.calendar_rows(hol, dt.date(2025, 9, 29), dt.date(2025, 12, 31))}
+        self.assertTrue(cal["2025-10-03"][7] and cal["2025-10-09"][7])      # 10-03~10-09 이레 연휴
+        self.assertEqual(cal["2025-10-10"][7], "")
+        self.assertEqual(cal["2025-10-02"][7], "")
+        self.assertEqual(cal["2025-12-25"][7], "")                          # 목요일 하루는 연휴 아님
+        self.assertEqual(cal["2025-10-06"][5], "추석")
+        self.assertEqual(cal["2025-10-06"][2], 202510)
+
+
 if __name__ == "__main__":
     unittest.main()
