@@ -1663,6 +1663,27 @@ def get_population(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
     return r
 
 
+def _festival_place(sido, sigungu, name):
+    """축제를 그 지역에서 못 찾으면 같은 시의 다른 구(또는 시 이름으로 물었을 때 그 시의 구들)에서 찾음.
+    한 곳에서만 찾으면 (시도, 시군구, 안내), 아니면 (그대로, 그대로, None). 0.8.0."""
+    if not name or festival.find(sido, sigungu, name):
+        return sido, sigungu, None
+    city = sigungu.split(" ", 1)[0]
+    if not city.endswith("시"):
+        return sido, sigungu, None
+    seen = {}
+    for r in festival.FEST:
+        sg = r["sigungu"]
+        if sg.split(" ", 1)[0] == city and " " in sg and analysis.canon(r["sido"], sg) != analysis.canon(sido, sigungu) \
+                and analysis.canon(r["sido"], sido) == analysis.canon(sido, sido):
+            seen.setdefault(analysis.canon(r["sido"], sg), (r["sido"], sg))
+    hits = [(a, b) for a, b in seen.values() if festival.find(a, b, name)]
+    if len(hits) == 1:
+        a, b = safe.call("지금 이름(축제 지역)", analysis.current_name, db, *hits[0], default=hits[0]) or hits[0]
+        return a, b, f"'{name}'은 {sido} {sigungu}가 아니라 {a} {b}에 올라 있어 그 지역으로 보았다."
+    return sido, sigungu, None
+
+
 @mcp.tool(annotations=READ_ONLY)
 def forecast(sido: Sido, sigungu: Sigungu,
              festival_name: Annotated[str, Field(description="축제 이름(일부만 써도 됨). 비우고 period도 비우면 그 지역 축제 목록")] = "",
@@ -1680,8 +1701,11 @@ def forecast(sido: Sido, sigungu: Sigungu,
             return {"error": p["error"]}
     if festival_name or not p:
         st, en = (p["시작"].isoformat(), p["끝"].isoformat()) if p else ("", "")
+        sido, sigungu, moved = _festival_place(sido, sigungu, festival_name)
         r = festival.forecast(db, sido, sigungu, festival_name, st, en)
         if "error" not in r:
+            if moved:
+                r = {"지역 안내": moved, **r}
             r["자료 기준"] = _as_of()
             return _answer(r, "festival", "축제 일정: 문화체육관광부 지역축제 개최 계획, 언론 보도 / "
                            + SOURCE.removeprefix("출처: "), calc=True)
@@ -2035,6 +2059,7 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
     - 명절·경기·공연 날은 analyze_period, 다가올 회차는 forecast."""
     import kst
     today = kst.today()
+    sido, sigungu, moved = _festival_place(sido, sigungu, festival_name)
     p = None
     if period:
         p = _period(period if not period.strip().isdigit() else f"{period.strip()}-01-01~{period.strip()}-12-31")
@@ -2058,7 +2083,7 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
         return {"error": "그 기간에 열린 회차가 없다(앞날 회차는 forecast로)." if p else
                          "아직 열린 회차가 없다. 다가올 회차는 forecast로."}
     s0, e0, nm = rounds[-1]
-    out = {"축제": F.get("축제", nm), "지역": f"{sido} {sigungu}", "본 회차": f"{s0}–{e0}",
+    out = {"축제": F.get("축제", nm), "지역": f"{sido} {sigungu}", **({"지역 안내": moved} if moved else {}), "본 회차": f"{s0}–{e0}",
            "회차별 이동(주된 주, 평소 대비)": F["지난 회차"],
            "회차별 읽는 법": "회차마다 축제 주된 주의 하루 평균 이동 건수(건)가 평소보다 몇 % 달랐는지다. '명'이 아니다. "
                         "해마다 평소 대비끼리 견줄 것."}
