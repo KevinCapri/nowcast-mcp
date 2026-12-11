@@ -160,6 +160,11 @@ def resolve(text, db, today=None, key=None):
         return _span("주", f"{m[1]}.{int(m[2]):02d}.{m[3]}주차", *sp)
     if "–" in t:
         a, _, b = t.partition("–")
+        wa, wb = resolve(a, db, today, key), resolve(b, db, today, key) if b.strip() else None
+        if "주차" in a and wb and "error" not in wa and "error" not in wb and wa["종류"] == wb["종류"] == "주":
+            if wa["시작"] > wb["시작"]:
+                return {"error": f"'{s}'의 시작 주가 끝 주보다 늦다."}
+            return _span("기간", f"{wa['이름']}–{wb['이름']}", wa["시작"], wb["끝"])
         da, db_ = _date(a), _date(b)
         if da and db_ and da <= db_:
             return _span("기간", f"{da}–{db_}", da, db_)

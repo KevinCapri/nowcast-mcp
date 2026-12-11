@@ -652,8 +652,7 @@ Area = Annotated[Literal["전체", "인구감소지역", "인구활력+지역", 
                                    "'인구감소관심지역'은 예전 값으로 '인구감소지역'과 같다. 결과의 '표시'·'지역 범위 안내'를 함께 전할 것.")]
 
 
-@mcp.tool(annotations=READ_ONLY)
-def get_movement(
+def _movement(
     direction: Literal["유입", "유출"],
     category: Literal["전국", "성별", "연령", "입지유형", "시도", "시군구"],
     item: Annotated[str, Field(description="볼 대상. 흐름을 볼 때만 넣음(전국 '계', 성별 '남성', 연령 '30대', 입지유형 '관광지', "
@@ -1339,8 +1338,7 @@ StartWeek = Annotated[str, Field(description="기간 결과의 시작 주 'YYYY.
 EndWeek = Annotated[str, Field(description="기간 결과의 끝 주 'YYYY.MM.N주차'(예: '2026.10.5주차'). 비우면 가장 최근 주차")]
 
 
-@mcp.tool(annotations=READ_ONLY)
-def find_unusual_regions(week: OneWeek = "", top: Top = 10, start_week: StartWeek = "", end_week: EndWeek = "",
+def _unusual(week: OneWeek = "", top: Top = 10, start_week: StartWeek = "", end_week: EndWeek = "",
                          sido: Annotated[str, Field(description="기간 결과에서 한 지역만 볼 때 시도 이름(sigungu와 함께)")] = "",
                          sigungu: Annotated[str, Field(description="기간 결과에서 한 지역만 볼 때 시군구 이름. 넣으면 "
                                                                    "그 지역이 이 기간에 튄 주 전부와 같은 시기 일을 돌려줌")] = "",
@@ -1441,6 +1439,128 @@ def find_unusual_regions(week: OneWeek = "", top: Top = 10, start_week: StartWee
             "한 지역에서만 크게 튀고 이웃 지역이 반대로 움직였으면 원자료 처리 오류일 수도 있다. 이용자가 원하면 report_issue로 알릴 수 있다.",
         ],
     }, "rank", SOURCE, calc=True)
+
+
+def _week_bounds(text):
+    """기간 글 → (시작 주차 글, 끝 주차 글, 한 주인지). 비우면 ("", "", False). 오류면 {"error"}."""
+    if not text:
+        return "", "", False
+    p = _period(text)
+    if "error" in p:
+        return p
+    ws = p["주차"]
+    return _label(ws[0]), _label(ws[-1]), len(ws) == 1
+
+
+def _region_args(sido, sigungu):
+    """get_trend 입력 → 옛 흐름 조회의 (category, item, sido)."""
+    if sigungu:
+        return "시군구", sigungu, sido
+    if not sido or sido in ("전국", "계"):
+        return "전국", "계", ""
+    return "시도", sido, ""
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_trend(sido: Annotated[str, Field(description="시도 이름(list_regions로 확인한 표기). 전국 흐름은 '전국'")],
+              sigungu: Annotated[str, Field(description="시군구 이름. 비우면 시도(또는 전국) 흐름")] = "",
+              start: Annotated[str, Field(description="시작(날짜·주차·달·명절·계절 이름). 비우면 자료 처음부터")] = "",
+              end: Annotated[str, Field(description="끝(날짜·주차·달·명절·계절 이름). 비우면 가장 최근까지")] = "") -> dict:
+    """한 지역의 여러 주·여러 달 흐름(주·달 단위 추이) — '○○시 올해 외부 유입 흐름 보여 줘'.
+    단위: [여러 주 흐름 · 하루 평균 이동 건수(건)]
+    - 시군구·시도·전국. 석 달 이상이면 달별로 먼저(한 번에 1년), 한 달을 고르면 주별로. 시군구는 기간 안에 평소보다 특히 많았던 주도 요약.
+    - 한 기간이 평소보다 많았는지는 analyze_period, 해마다 같은 때는 compare_past_years, 많이 오는 곳 순위는 rank_regions.
+    - 결과에 '이어서' 안내가 있으면 답 끝에 이어서 볼지 묻는다."""
+    a = _week_bounds(start)
+    if isinstance(a, dict):
+        return a
+    b = _week_bounds(end)
+    if isinstance(b, dict):
+        return b
+    category, item, sd = _region_args(sido, sigungu)
+    return _movement("유입", category, item, a[0], b[1], sd)
+
+
+Breakdown = Literal["성별", "연령", "입지유형", "시도"]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_national_breakdown(period: Annotated[str, Field(description="기간(날짜·주차·달·명절·계절 이름). 비우면 가장 최근 주")] = "",
+                           by: Annotated[Breakdown, Field(description="나눌 기준: 성별·연령·입지유형(관광지·상업지역 등)·시도")] = "연령"
+                           ) -> dict:
+    """전국 외부 이동을 성별·연령·지역 유형(관광지형 등)·시도로 나눠 봄. 지역별(시군구·시도 안의 연령·성별)은 없음.
+    단위: [기간 · 전국 하루 평균 이동 건수(건)]
+    - 한 번에 한 기준만(기준끼리 더하지 않음). 한 지역의 흐름은 get_trend."""
+    if period:
+        a = _week_bounds(period)
+        if isinstance(a, dict):
+            return a
+        sw, ew = a[0], a[1]
+    else:
+        w = _label(analysis.latest_inflow_week(db))
+        sw = ew = w
+    return _movement("유입", by, "", sw, ew)
+
+
+RankBasis = Literal["평소 대비", "규모"]
+
+
+@mcp.tool(annotations=READ_ONLY)
+def rank_regions(period: Annotated[str, Field(description="지난 기간(날짜·주차·달·명절·계절 이름, 여러 해도 됨 — "
+                                                          "'2025.01.1주차~2025.12.4주차'). 하루는 그 날이 든 주로. 비우면 가장 최근 주")] = "",
+                 basis: Annotated[RankBasis, Field(description="'평소 대비'(평소보다 크게 늘어난·줄어든 곳) 또는 "
+                                                               "'규모'(외지인이 많이 오는 곳)")] = "평소 대비",
+                 area: Area = "전체",
+                 top: Annotated[int, Field(description="몇 곳까지(평소 대비는 늘어난 곳·줄어든 곳 각각 1–30, 규모는 1–100, 기본 10)",
+                                           ge=1, le=100)] = 10,
+                 rank_from: Annotated[int, Field(description="몇 위부터(기본 1, 이어서 볼 때 결과의 안내대로)", ge=1)] = 1,
+                 order: Annotated[str, Field(description="순서(비우면 기본). 평소 대비: '평소 등락 대비 (보정) 변화 순'(기본)·"
+                                                         "'평소 유입 대비 증감률 순'·'평소 유입 대비 증감 건수 순'. 규모: "
+                                                         "'하루 평균 유입 건수'(기본)·'(주민 1명당) 하루 평균 유입 건수'")] = "") -> dict:
+    """지난 기간에 전국·묶음 전체에서 고르는 순위(앞날 순위 없음, 정해진 지역 몇 곳 견주기는 compare_regions): 평소보다 크게 늘어난 곳, 또는 외지인이 많이 오는 곳·적게 오는 곳의 순위.
+    '어느 축제가 가장 많이 몰려?'처럼 축제끼리 견주는 질문도 축제 때 크게 늘어난 지역·기간 순위로 답함.
+    단위: [한 주 또는 기간 · 이동 건수(건) · 전국 순위]
+    - 평소 대비: 한 주면 그 주 순위, 여러 주면 지역마다 가장 크게 튄 주·'많음' 이상 횟수·해마다 되풀이(연휴 주 뺌, 판정은 2023년 5월 말쯤부터).
+    - 규모: 하루 평균 유입 건수 순(주민 1명당 순도). area로 인구감소지역 등 묶음 안에서.
+    - '이어서' 안내가 있으면 rank_from으로 다음 묶음. 직접 여러 지역·여러 주를 불러 순위를 만들지 않는다."""
+    wb = _week_bounds(period)
+    if isinstance(wb, dict):
+        return wb
+    sw, ew, one = wb
+    if sw and analysis.latest_inflow_week(db) and _order(sw) > analysis.latest_inflow_week(db):
+        return {"error": "앞날 순위는 없다(지난 기간만). 다가올 때는 forecast로 지역마다."}
+    if basis == "규모":
+        o = order or "하루 평균 유입 건수"
+        if o not in movement.ORDERS:
+            return {"error": "규모 순위의 order는 '하루 평균 유입 건수' 또는 '(주민 1명당) 하루 평균 유입 건수'."}
+        return _movement("유입", "시군구", "", sw, ew, "", top, rank_from, area, o)
+    o = order or analysis.ORDERS[0]
+    if o not in analysis.ORDERS:
+        return {"error": "평소 대비 순위의 order는 '" + "'·'".join(analysis.ORDERS) + "'."}
+    if area != "전체":
+        return {"error": "평소 대비 순위는 지금 전국 시군구 전체에서만 매긴다. 묶음(인구감소지역 등) 안의 순위는 basis='규모'로, "
+                         "몇 곳을 나란히 견주려면 compare_regions로."}
+    top = min(int(top or 10), 30)
+    if one or not sw:
+        return _unusual(week=sw, top=top, order=o, rank_from=rank_from)
+    return _unusual(top=top, start_week=sw, end_week=ew, order=o, rank_from=rank_from)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def find_peak_periods(sido: Sido, sigungu: Sigungu,
+                      period: Annotated[str, Field(description="찾을 범위(날짜·주차·달·명절·계절 이름, 여러 해도 됨). "
+                                                               "비우면 판정할 수 있는 전체")] = "",
+                      top: Top = 10,
+                      rank_from: UnusualFrom = 1,
+                      order: UnusualOrder = "평소 등락 대비 (보정) 변화 순") -> dict:
+    """한 지역에서 정한 기간 안에 사람이 몰렸던 때 고르기 — '○○군은 언제 많이 왔어?', '올해 ○○에 사람 몰린 주는?' ('보통·원래 언제'는 describe_region).
+    단위: [기간 안의 주 · 평소 대비 판정]
+    - 그 지역이 평소보다 크게 늘어난·줄어든 주와 같은 시기에 있었던 일을 돌려준다(연휴 주 뺌, 판정은 2023년 5월 말쯤부터)."""
+    wb = _week_bounds(period)
+    if isinstance(wb, dict):
+        return wb
+    sw, ew, _ = wb
+    return _unusual(top=top, start_week=sw, end_week=ew, sido=sido, sigungu=sigungu, order=order, rank_from=rank_from)
 
 
 @mcp.tool(annotations=READ_ONLY)
