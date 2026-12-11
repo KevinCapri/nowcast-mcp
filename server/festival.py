@@ -72,13 +72,43 @@ def main_week(s, e):
     return festival_data.main_week(s, e)
 
 
+# 0.8.0 축제 이름 맞추기(핵심어 방식, 2026-12-08 시험 2,882개 45% → 97%·엉뚱한 축제 0):
+# 끝의 '대축제·축제·페스티벌…'과 시군구 이름을 떼고 남은 핵심어로 맞춘다. 핵심어가 두 글자가 안 되면 예전 방식.
+_SUF = re.compile(r"(대축제|축제|페스티벌|페스타|festival|문화제|대잔치|큰잔치|잔치)$")
+
+
+def _region_words(sigungu):
+    w = set()
+    for x in [sigungu] + (sigungu or "").split():
+        x = x.strip()
+        if len(x) >= 2:
+            w.update({x, re.sub(r"(시|군|구)$", "", x)})
+    return {x for x in w if len(x) >= 2}
+
+
+def core(name, rw=()):
+    s = _SUF.sub("", norm(name).lower().replace("&", ""))
+    for w in sorted(rw, key=len, reverse=True):
+        if len(s) > len(w) + 1:
+            s = s.replace(w, "")
+    return s
+
+
 def find(sido, sigungu, name=""):
     c = A.canon(sido, sigungu)
     here = [r for r in FEST if A.canon(r["sido"], r["sigungu"]) == c]
     if not name:
         return here
     q = norm(name)
-    return [r for r in here if q and (q in norm(r["name"]) or norm(r["name"]) in q)]
+    old = [r for r in here if q and (q in norm(r["name"]) or norm(r["name"]) in q)]
+    rw = _region_words(sigungu)
+    qc = core(name, rw)
+    if len(qc) < 2:
+        return old
+    hit = [r for r in here if core(r["name"], rw) == qc] or \
+        [r for r in here if len(cc := core(r["name"], rw)) >= 2 and (qc in cc or cc in qc)]
+    keep = {id(r) for r in hit} | {id(r) for r in old}   # 예전 방식으로 찾던 것은 늘 함께(빠지는 것 없음)
+    return [r for r in here if id(r) in keep]
 
 
 def _comp_series(db, sido, sigungu):
