@@ -3,7 +3,7 @@
   "name": "io.github.KevinCapri/nowcast-mcp",
   "title": "Big Data Insights for Regional Inflow in Korea",
   "description": "Uses multiple data sources to analyze regional inflow changes in Korea. Independent, not official.",
-  "version": "0.7.8",
+  "version": "0.8.0",
   "websiteUrl": "https://nowcast-mcp.azurewebsites.net/",
   "icons": [
     {
