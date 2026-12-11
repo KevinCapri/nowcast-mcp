@@ -89,6 +89,8 @@ class CodesTest(unittest.TestCase):
         self.assertEqual(self.name["전남광주 광산구"], {"12330"})
         self.assertEqual(self.name["경북 군위군"], {"27720"})
         self.assertEqual(self.name["대구 군위군"], {"27720"})
+        self.assertEqual(self.name["세종특별자치시"], {"36110"})
+        self.assertEqual(self.by["00000"][0]["sido"], "전국")
         amb = {n for n, _r, a in self.names if a}
         self.assertIn("고성군", amb)
         self.assertNotIn("권선구", amb)

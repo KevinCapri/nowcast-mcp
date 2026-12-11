@@ -93,18 +93,20 @@ def build_rows(region_map_rows, lineage=None):
         region.append((sdc, "시도", NATION, sd, "", d_start.get(("*", sd), ""), d_end.get(("*", sd), ""),
                        a, b, None, None, None, None, None))
     allspan = [r[7] for r in region], [r[8] for r in region]
-    region.append((NATION, "전국", "", "", "", "", "", min(allspan[0]), max(allspan[1]),
+    region.append((NATION, "전국", "", "전국", "", "", "", min(allspan[0]), max(allspan[1]),
                    None, None, None, None, None))
 
     # C2 부르는 이름 → region_id. 같은 이름이 여러 곳(중구·동구·고성군 등)이면 모두 넣고 모호 표시
     pairs = set()
+    single = {r[3] for r in region if r[1] == "시군구" and r[3] == r[4]}
     for r in region:
         rid, level, _p, sd, sg = r[:5]
         if level == "전국":
             pairs.update({("전국", rid)})
             continue
         if level == "시도":
-            pairs.update({(sd, rid), (SIDO_SHORT[sd], rid)})
+            if sd not in single:                       # 세종처럼 시도 = 시군구 하나인 곳은 시군구 줄로만 부름
+                pairs.update({(sd, rid), (SIDO_SHORT[sd], rid)})
             continue
         pairs.update({(f"{sd} {sg}", rid), (f"{SIDO_SHORT[sd]} {sg}", rid), (sg, rid)})
         if level == "시군구" and " " in sg:              # '권선구'만, '수원 권선구'
