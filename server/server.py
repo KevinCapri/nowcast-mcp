@@ -149,6 +149,8 @@ NATURE = {
     "datalab": "'방문자(관광공사)' 칸은 한국관광공사가 통신자료로 추정해 공개한 값(하루 단위 사람 수)이고, '추정 범위(이 서비스)' 칸과 "
                "'평소 같은 요일보다'·'날마다 들쭉날쭉한 정도'는 이 서비스의 비공식 계산이다. 날씨는 기상청 관측값이다. 셋을 구분해 말할 것.",
     "rank": "이동 건수는 국가데이터처 공표 통계, 판정과 순위는 이 서비스의 비공식 계산이다.",
+    "festival_check": "'날짜별 외지인'의 '방문자(관광공사)'는 한국관광공사가 통신자료로 추정해 공개한 사람 수이고, '회차별 이동'의 이동 건수는 "
+                      "국가데이터처 공표 통계, 평소 대비·보정·추정 범위는 이 서비스의 비공식 계산이다. 둘을 구분해 말할 것.",
     "calendar": "일정은 각 기관 자료(천문연구원·문체부·KBO·기상청·KOPIS·정부 발표)이고, 이동 건수는 국가데이터처 공표 통계, "
                 "그 주 판정·야구 몫 추정·지난 기록은 이 서비스의 비공식 계산이다. 셋을 구분해 말할 것.",
 }
@@ -880,7 +882,6 @@ def _addons(r, sido, sigungu, wo, mon, hd, light=False):
         r["공연 자료 안내"] = perf.NOTE
 
 
-@mcp.tool(annotations=READ_ONLY)
 def analyze_region_week(sido: Sido, sigungu: Sigungu, week: Week) -> dict:
     """한 시군구의 한 주에 외부에서 들어온 이동이 평소보다 많았는지·적었는지, 얼마나 달랐는지 판정한다 — '그 주 사람 많이 왔어?', '지난주 평소보다 붐볐어?'. 그 주 날씨·공휴일·축제·행사와 이 지역의 지난 기록도 함께 준다.
     단위: [한 주 · 이동 건수(건) · 평소 대비 판정]
@@ -1734,7 +1735,6 @@ def _daily_summary(R, a, b):
     return out
 
 
-@mcp.tool(annotations=READ_ONLY)
 def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: str,
                       kind: Literal["외지인", "현지인", "외국인"] = "외지인") -> dict:
     """한 시군구에 날마다 외지인이 몇 명 왔는지(사람 수, 명)를 돌려준다 — '○○축제 때 사람 몇 명 왔어?', '방문객 많았어?', '지난 토요일 몇 명쯤 왔어?'.
@@ -1902,6 +1902,86 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
     if est_used:
         src += " / 추정 범위: " + SOURCE.removeprefix("출처: ")
     return _answer(out, "datalab", src, calc=est_used or R is not None)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def analyze_period(sido: Sido,
+                   sigungu: Annotated[str, Field(description="시군구 이름(list_regions로 확인한 표기)")],
+                   period: Period,
+                   kind: Annotated[Literal["외지인", "외국인", "현지인"],
+                                   Field(description="사람 수의 구분. 기본 '외지인'. '외국인'은 로밍 단기 방문자, '현지인'은 상주자라 방문 지표가 아님")]
+                   = "외지인") -> dict:
+    """한 지역의 지난 한 기간(하루·한 주·한 달·명절·연휴·계절·경기·공연 날)이 어땠는지: 외지인·외국인 수(명, 날짜별 하루하루 포함)와 평소보다 많았는지, 그 변화가 큰 건지 판정 — '지난주 어땠어?', '지난 주말 몇 명 왔어?', '+4%면 큰 거야?'.
+    단위: [한 주는 이동 건수(건)·평소 대비 판정 / 날짜는 방문자(명)·평소 같은 요일 대비]
+    - 한 주(주차)면 그 주 판정: 평소(직전 8주, 연휴 주 뺌) 대비, 비교 지역 몫·공휴일 반응을 빼고 판정하고 그 주 날씨·일정·지난 기록도 준다.
+    - 날짜·날짜 범위·달·명절·계절이면 날마다 방문자 수(관광공사 데이터랩, 최근 약 한 달은 이 서비스 추정 범위)와 평소 같은 요일 대비. 한 번에 한 달씩.
+    - 축제 때('○○축제 때 몇 명')는 check_festival_visitors, 여러 주 흐름은 get_trend, 해마다 견주기는 compare_past_years."""
+    if not sigungu:
+        return {"error": "시군구 이름이 필요하다(시도·전국의 한 기간은 get_trend에 시작·끝을 같은 기간으로)."}
+    p = _period(period)
+    if "error" in p:
+        return {"error": p["error"]}
+    if p["종류"] == "주" and kind == "외지인":
+        return _analyze_week_checked(sido, sigungu, p["주차"][0])
+    return get_datalab_daily(sido, sigungu, p["시작"].isoformat(), p["끝"].isoformat(), kind)
+
+
+@mcp.tool(annotations=READ_ONLY)
+def check_festival_visitors(sido: Sido, sigungu: Sigungu,
+                            festival_name: Annotated[str, Field(description="축제 이름(일부만 써도 됨). 비우면 period에 든 축제")] = "",
+                            period: Annotated[str, Field(description="회차를 고를 때(날짜·달·연도, 예: '2025-10', '2025'). "
+                                                                     "비우면 가장 최근에 열린 회차")] = "") -> dict:
+    """축제(이름 또는 축제 날짜로, 지난·진행 중 회차) 때 사람이 많이 왔는지, 몇 명 왔는지 — "○○축제 때 사람 많았어?", "축제 효과 있었어?".
+    평소·작년 회차와 견주고 날짜별 외지인 수까지.
+    단위: [축제 날마다 방문자(명) + 회차마다 주된 주 이동 건수(건) 평소 대비]
+    - 날짜별 외지인은 한국관광공사 데이터랩(최근 약 한 달은 이 서비스 추정 범위), 회차별은 축제 주된 주의 평소 대비 증감률과 100km 밖 비교 지역 몫 뺀 값.
+    - 명절·경기·공연 날은 analyze_period, 다가올 회차는 forecast."""
+    import kst
+    today = kst.today()
+    p = None
+    if period:
+        p = _period(period if not period.strip().isdigit() else f"{period.strip()}-01-01~{period.strip()}-12-31")
+        if "error" in p:
+            return {"error": p["error"]}
+    found = festival.find(sido, sigungu, festival_name)
+    rounds = sorted({(r["s"], r["e"], r["name"]) for r in found if r["s"] <= today.isoformat()})
+    if p:
+        rounds = [x for x in rounds if x[0] <= p["끝"].isoformat() and x[1] >= p["시작"].isoformat()]
+    if not festival_name:
+        names = sorted({x[2] for x in rounds})
+        if not p or not names:
+            return forecast(sido, sigungu, "", "")             # 이름이 없으면 그 지역 축제 목록
+        if len(names) > 1:
+            return {"안내": "그 기간에 열린 축제가 여럿이다. 이름을 골라 다시 부를 것.", "그 기간 축제": names[:20]}
+        festival_name = names[0]
+    F = festival.forecast(db, sido, sigungu, festival_name)
+    if "error" in F or "지난 회차" not in F:
+        return F if "error" in F else forecast(sido, sigungu, festival_name, "")
+    if not rounds:
+        return {"error": "그 기간에 열린 회차가 없다(앞날 회차는 forecast로)." if p else
+                         "아직 열린 회차가 없다. 다가올 회차는 forecast로."}
+    s0, e0, nm = rounds[-1]
+    out = {"축제": F.get("축제", nm), "지역": f"{sido} {sigungu}", "본 회차": f"{s0}–{e0}",
+           "회차별 이동(주된 주, 평소 대비)": F["지난 회차"],
+           "회차별 읽는 법": "회차마다 축제 주된 주의 하루 평균 이동 건수(건)가 평소보다 몇 % 달랐는지다. '명'이 아니다. "
+                        "해마다 평소 대비끼리 견줄 것."}
+    for k in ("평소 등락(%)", "평소 등락 읽는 법"):
+        if k in F:
+            out[k] = F[k]
+    D = get_datalab_daily(sido, sigungu, s0, e0, "외지인")
+    if "error" in D:
+        out["날짜별 외지인"] = "없음 — " + D["error"]
+    else:
+        for k in ("외지인이란", "data", "기간 하루 평균과 연인원(관광공사 값)", "날짜별로 나누지 않은 주", "읽는 법",
+                  "이 지역 평소 방문 모습", "날씨 관측소"):
+            if k in D:
+                out["날짜별 외지인" if k == "data" else k] = D[k]
+        out["주의"] = D.get("주의", [])
+    if len(rounds) > 1:
+        out["다른 회차(날짜별 외지인은 period로 그 회차를 골라 다시)"] = [f"{a}–{b}" for a, b, _ in rounds[:-1]][-5:]
+    out["자료 기준"] = _as_of()
+    return _answer(out, "festival_check", "축제 일정: 문화체육관광부 지역축제 개최 계획, 언론 보도 / 날짜별 방문자: 한국관광공사 한국관광 데이터랩 "
+                   "지역별 방문자 수(통신자료 기반 추정) / " + SOURCE.removeprefix("출처: "), calc=True)
 
 
 @mcp.tool(annotations=SENDS)
