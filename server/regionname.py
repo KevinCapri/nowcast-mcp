@@ -58,7 +58,10 @@ def resolve(db, sido, sigungu):
     sd, sg = _norm(sido), _norm(sigungu)
     if analysis.canon(sd, sg) in known:
         return ("ok", sido, sigungu)
-    for cand in (f"{sd} {sg}".strip(), sg, f"{sd}{sg}"):
+    cands = [f"{sd} {sg}".strip(), sg, f"{sd}{sg}"]
+    if sg and sg[-1] not in "시군구":                 # '화천' → '화천군'·'화천시'·'화천구'
+        cands += [f"{sd} {sg}{x}".strip() for x in "군시구"] + [sg + x for x in "군시구"]
+    for cand in cands:
         hit = by_name.get(cand)
         if not hit:
             continue
@@ -87,7 +90,9 @@ def fix_args(db, name, args):
             sd, _, sg = _norm(x).partition(" ")
             r = resolve(db, sd, sg) if sg else None
             if not sg:                                      # '강릉시'처럼 시군구만
-                hit = names(db)[0].get(sd) or []
+                bn = names(db)[0]
+                hit = bn.get(sd) or (bn.get(sd + "군") or bn.get(sd + "시") or bn.get(sd + "구") or []
+                                     if sd[-1:] not in "시군구" else [])
                 r = ("fixed", *hit[0]) if len(hit) == 1 else None
             if r and r[0] == "fixed":
                 notes.append(f"'{x}' → '{r[1]} {r[2]}'")
