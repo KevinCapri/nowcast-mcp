@@ -89,12 +89,18 @@ def message(schema, errors):
     return {"error": text}
 
 
-def install(tool_manager, log=print):
-    """Tool을 부를 때 입력 검사 오류만 잡아 한국어 안내로 바꾼다. 다른 오류는 그대로 둔다."""
+def install(tool_manager, log=print, pre=None):
+    """Tool을 부를 때 입력 검사 오류만 잡아 한국어 안내로 바꾼다. 다른 오류는 그대로 둔다.
+    pre(name, arguments) → arguments: 0.8.0 지역 이름 풀기(줄임말·옛 이름 → 지금 이름). 실패하면 입력 그대로."""
     orig = tool_manager.call_tool
 
     @functools.wraps(orig)
     async def call_tool(name, arguments, *args, convert_result=False, **kwargs):
+        if pre is not None and isinstance(arguments, dict):
+            try:
+                arguments = pre(name, arguments)
+            except Exception as e:  # noqa: BLE001
+                log(f"[input_guard] 지역 이름 풀기 실패 {name}: {e!r}")
         try:
             return await orig(name, arguments, *args, convert_result=convert_result, **kwargs)
         except Exception as e:  # noqa: BLE001

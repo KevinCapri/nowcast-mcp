@@ -583,6 +583,12 @@ def list_regions(keyword: str = "") -> list:
             "SELECT DISTINCT sido, sigungu FROM moves WHERE category='시군구' "
             "AND (sigungu LIKE ? OR sido LIKE ?) ORDER BY sido, sigungu",
             (f"%{keyword}%", f"%{keyword}%")).fetchall()
+    if not rows:          # 0.8.0: 줄임말·띄어쓰기('전남 함평', '수원 권선구')는 코드층 C2 부르는 이름으로
+        import regionname
+        key = " ".join(keyword.split())
+        hit = regionname.names(db)[0].get(key) or regionname.names(db)[0].get(key + "군") or \
+            regionname.names(db)[0].get(key + "시") or regionname.names(db)[0].get(key + "구") or []
+        rows = [tuple(h) for h in hit]
     # 0.7.0 C7: 시도 이름만 바뀐 같은 곳(전라남도 구례군·전남광주통합특별시 구례군 등)은 지금 이름 하나로(11-28 TEST: 두 곳으로 나와 AI가 되물음).
     # 옛 이름으로 넣어도 계산은 그대로 된다(canon).
     out, seen = [], {}
@@ -2352,7 +2358,14 @@ except Exception as _e:  # noqa: BLE001 — 실패해도 서비스는 그대로 
 # 범위 밖 입력 안내(0.5.2): 입력값이 범위·형식을 벗어나면 영어 검사 오류 대신 {"error": 한국어 안내}.
 try:
     import input_guard
-    input_guard.install(mcp._tool_manager)
+    import regionname
+
+    def _fix_region(name, arguments):
+        new, notes = regionname.fix_args(db, name, arguments)
+        if notes:
+            print(f"[region_name] {name} " + ", ".join(notes), flush=True)
+        return new
+    input_guard.install(mcp._tool_manager, pre=_fix_region)
 except Exception as _e:  # noqa: BLE001 — 실패해도 서비스는 그대로 돎
     print("[input_guard] 설치 실패", repr(_e), flush=True)
 
