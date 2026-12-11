@@ -118,7 +118,7 @@ INSTRUCTIONS = (
     "한국 지역의 지난 인파를 물을 때. 웹에서 주최 측 방문객 수나 기사를 찾았더라도 함께 불러 덧붙일 것 — "
     "주최 측 숫자는 세는 방법이 축제마다 달라, 그것만으로는 평소보다 많았는지 말할 수 없다. "
     "이용자가 '나우캐스트'(이 서비스의 옛 이름)라고 불러도 이 서비스다. 짧은 말도 받음 — '지역+기간'(예: '강릉 지난주', '해운대 추석')은 analyze_period, "
-    "'지역+축제'(예: '화천 축제')는 check_festival_visitors. 앞날 질문은 forecast만. '오늘·지금'(실시간)은 자료가 없음 — "
+    "'지역+축제'(예: '화천 축제')는 check_festival_visitors. 앞날 질문은 forecast_period만. '오늘·지금'(실시간)은 자료가 없음 — "
     "단 '이번 주·이번 달·요즘'은 가장 최근 공개된 주까지로 보고 답함(실시간 아님). "
     "답할 때: 사람 수는 날짜별 외지인(명)으로 말하고 이동 건수(건)와 서로 바꾸지 말 것. 주최 측 숫자와 이 서비스 숫자는 출처를 나눠 말할 것. "
     "연도를 말하지 않으면 되묻지 말고 가장 최근 회차로 보고 그렇게 밝힐 것. 그 밖의 규칙과 출처 줄은 각 결과의 '답할 때 지킬 것'·'답 끝에 적을 출처'를 따를 것. "
@@ -1142,7 +1142,7 @@ def _compare_same_week(sido, sigungu, wo, years_back):
     if future:
         out["앞날 참고"] = ["물은 주는 아직 자료가 없다. 지난 해들 같은 주의 평소 대비·판정과 그 주에 잡힌 일을 근거로 "
                          "'~할 가능성이 있다'처럼 말하고, 예측값처럼 단정하지 말 것.",
-                         "날씨·사고 같은 돌발상황은 반영하지 못한다. 숫자 범위 예측은 하지 말 것(축제 주는 forecast에 축제 이름으로).",
+                         "날씨·사고 같은 돌발상황은 반영하지 못한다. 숫자 범위 예측은 하지 말 것(축제 주는 forecast_period에 축제 이름으로).",
                          "해마다 판정 방식(비교 지역 몫 보정·공휴일 반응 보정)이 다를 수 있으니 '견준 방식'·'판정'을 함께 볼 것."]
     return _answer(out, "judge", SOURCE, calc=True)
 
@@ -1560,7 +1560,7 @@ def rank_regions(period: Annotated[str, Field(description="지난 기간(날짜�
         return wb
     sw, ew, one = wb
     if sw and analysis.latest_inflow_week(db) and _order(sw) > analysis.latest_inflow_week(db):
-        return {"error": "앞날 순위는 없다(지난 기간만). 다가올 때는 forecast로 지역마다."}
+        return {"error": "앞날 순위는 없다(지난 기간만). 다가올 때는 forecast_period로 지역마다."}
     if basis == "규모":
         o = order or "하루 평균 유입 건수"
         if o not in movement.ORDERS:
@@ -2088,8 +2088,8 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
     if "error" in F or "지난 회차" not in F:
         return F if "error" in F else forecast_period(sido, sigungu, festival_name, "")
     if not rounds:
-        return {"error": "그 기간에 열린 회차가 없다(앞날 회차는 forecast로)." if p else
-                         "아직 열린 회차가 없다. 다가올 회차는 forecast로."}
+        return {"error": "그 기간에 열린 회차가 없다(앞날 회차는 forecast_period로)." if p else
+                         "아직 열린 회차가 없다. 다가올 회차는 forecast_period로."}
     s0, e0, nm = rounds[-1]
     out = {"축제": F.get("축제", nm), "지역": f"{sido} {sigungu}", **({"지역 안내": moved} if moved else {}), "본 회차": f"{s0}–{e0}",
            "회차별 이동(주된 주, 평소 대비)": F["지난 회차"],
