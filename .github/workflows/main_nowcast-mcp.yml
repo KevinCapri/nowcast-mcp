@@ -45,7 +45,7 @@ jobs:
                 
       # By default, when you enable GitHub CI/CD integration through the Azure portal, the platform automatically sets the SCM_DO_BUILD_DURING_DEPLOYMENT application setting to true. This triggers the use of Oryx, a build engine that handles application compilation and dependency installation (e.g., pip install) directly on the platform during deployment. Hence, we exclude the antenv virtual environment directory from the deployment artifact to reduce the payload size. 
       - name: 배포한 날 적기(사이트 버전 옆 날짜 — 그 버전이 처음 나온 날)
-        # 12-11 Kevin: 버전 번호(server.py VERSION)가 마지막으로 바뀐 커밋의 날짜(한국 시각). 사이트 글만 고친 배포는 날짜가 안 바뀜
+        # 버전 번호(server.py VERSION)가 마지막으로 바뀐 커밋의 날짜(한국 시각). 사이트 글만 고친 배포는 날짜가 안 바뀜
         run: |
           d=$(TZ=Asia/Seoul git log -1 --format=%cd --date=format-local:%Y-%m-%d -G '^VERSION = ' -- server/server.py)
           echo "${d:-$(TZ=Asia/Seoul date +%F)}" > server/deployed_at.txt

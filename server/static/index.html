@@ -705,7 +705,7 @@ footer p{margin:0 0 6px}
   }).catch(function () { $("hint").textContent = "목록을 불러오지 못했습니다. 잠시 뒤 새로 고침해 주세요."; });
 
   getJSON("/api/version").then(function (r) {
-    // 2026-12-11 Kevin: 버전 옆 날짜는 그 버전이 처음 배포된 날(배포 워크플로가 VERSION이 바뀐 커밋 날짜를 적음). 없으면 날짜 안 붙임
+    // 버전 옆 날짜는 그 버전이 처음 배포된 날(배포 워크플로가 VERSION이 바뀐 커밋 날짜를 적음). 없으면 날짜 안 붙임
     var v = r.j || {}, m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v["배포"] || "");
     if (!v["버전"]) return;
     $("mcpver").textContent = "버전 " + v["버전"] + (m ? " (" + (+m[1]) + "년 " + (+m[2]) + "월 " + (+m[3]) + "일 배포)" : "");
