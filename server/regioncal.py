@@ -244,6 +244,7 @@ def bloom_foliage(db, year, kind):
 
     def prep(sd, sg):
         if (sd, sg) not in P_of:
+            import timing
             with timing.step("명소 판정 재료"):
                 P_of[(sd, sg)] = safe.call("명소 유입", A.prepare, db, sd, sg, memo)
         return P_of[(sd, sg)]
