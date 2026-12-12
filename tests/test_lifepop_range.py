@@ -77,7 +77,7 @@ def fake_unpub(db, sido, sigungu, ym):
 L.estimate_unpublished = fake_unpub
 S.analysis.series = lambda db, sd, sg: [1]
 S._as_of = lambda: "시험"
-TOOL = S.estimate_life_pop
+TOOL = S.get_population
 
 # ① 한 달은 예전 모양 그대로
 one = TOOL(*A_REG, "2026-09")
@@ -125,7 +125,7 @@ check(nb <= G.LIMIT, f"미공표 36개월이 한도를 넘음: {nb}")
 check("error" in TOOL(*A_REG, "2023-10", end_month="2026-10"), "37개월이 막히지 않음")
 check("error" in TOOL(*A_REG, "2026-09", end_month="2026-01"), "거꾸로 된 기간이 막히지 않음")
 check("error" in TOOL(*A_REG, "2026-13"), "13월이 막히지 않음")
-adv = G.advice("estimate_life_pop", {"year_month": "2023-11", "end_month": "2026-10"}, 40000)
+adv = G.advice("get_population", {"year_month": "2023-11", "end_month": "2026-10"}, 40000)
 check(adv.get("권장", "").endswith("개월 이하"), f"길이 안내 이상: {adv}")
 
 if fails:

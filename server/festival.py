@@ -72,13 +72,69 @@ def main_week(s, e):
     return festival_data.main_week(s, e)
 
 
+# 0.8.0 축제 이름 맞추기(핵심어 방식, 2026-12-08 시험 2,882개 45% → 97%·엉뚱한 축제 0):
+# 끝의 '대축제·축제·페스티벌…'과 시군구 이름을 떼고 남은 핵심어로 맞춘다. 핵심어가 두 글자가 안 되면 예전 방식.
+_SUF = re.compile(r"(대축제|축제|페스티벌|페스타|festival|문화제|대잔치|큰잔치|잔치)$")
+
+
+def _region_words(sigungu):
+    w = set()
+    for x in [sigungu] + (sigungu or "").split():
+        x = x.strip()
+        if len(x) >= 2:
+            w.update({x, re.sub(r"(시|군|구)$", "", x)})
+    return {x for x in w if len(x) >= 2}
+
+
+def core(name, rw=()):
+    s = _SUF.sub("", norm(name).lower().replace("&", ""))
+    for w in sorted(rw, key=len, reverse=True):
+        if len(s) > len(w) + 1:
+            s = s.replace(w, "")
+    return s
+
+
+def _load_alias():
+    """별명 표(festival_alias.csv): 실제 이름과 글자가 안 겹치게 부르는 축제(함평 국화축제 → 대한민국 국향대전 등). 0.8.0."""
+    out = {}
+    try:
+        with open(Path(__file__).with_name("festival_alias.csv"), encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                out.setdefault(A.canon(r["sido"], r["sigungu"]), []).append((norm(r["alias"]), r["official"]))
+    except Exception as e:  # noqa: BLE001
+        safe.bad_row("festival_alias.csv", {}, e)
+    return out
+
+
+ALIAS = _load_alias()
+
+
 def find(sido, sigungu, name=""):
+    hit = _find(sido, sigungu, name)
+    if hit or not name:
+        return hit
+    q = norm(name)
+    for a, official in ALIAS.get(A.canon(sido, sigungu), []):   # 못 찾을 때만 별명 표로(찾던 결과는 그대로)
+        if a and a in q:
+            return _find(sido, sigungu, official)
+    return hit
+
+
+def _find(sido, sigungu, name=""):
     c = A.canon(sido, sigungu)
     here = [r for r in FEST if A.canon(r["sido"], r["sigungu"]) == c]
     if not name:
         return here
     q = norm(name)
-    return [r for r in here if q and (q in norm(r["name"]) or norm(r["name"]) in q)]
+    old = [r for r in here if q and (q in norm(r["name"]) or norm(r["name"]) in q)]
+    rw = _region_words(sigungu)
+    qc = core(name, rw)
+    if len(qc) < 2:
+        return old
+    hit = [r for r in here if core(r["name"], rw) == qc] or \
+        [r for r in here if len(cc := core(r["name"], rw)) >= 2 and (qc in cc or cc in qc)]
+    keep = {id(r) for r in hit} | {id(r) for r in old}   # 예전 방식으로 찾던 것은 늘 함께(빠지는 것 없음)
+    return [r for r in here if id(r) in keep]
 
 
 def _comp_series(db, sido, sigungu):
@@ -106,7 +162,7 @@ def gu_note(sigungu):
 
 
 def in_week(sido, sigungu, monday, holidays=()):
-    """그 주(월–일)에 걸친 축제(문체부 계획): 이름, 계획 기간, 그 주에 든 행사 일수, 그중 주말·공휴일 일수."""
+    """그 주(월–일)에 걸친 축제(문체부 계획): 이름, 기간, 그 주에 든 행사 일수, 그중 주말·공휴일 일수."""
     c = A.canon(sido, sigungu)
     sun = monday + dt.timedelta(days=6)
     out, seen = [], set()
@@ -122,7 +178,7 @@ def in_week(sido, sigungu, monday, holidays=()):
         seen.add(r["name"])
         days = [monday + dt.timedelta(days=i) for i in range(7) if s <= monday + dt.timedelta(days=i) <= e]
         off = sum(1 for d in days if d.weekday() >= 5 or d.isoformat() in holidays)
-        out.append({"축제": r["name"], "계획 기간": f"{r['s']}–{r['e']}", "이 주에 든 행사 일수": len(days),
+        out.append({"축제": r["name"], "기간": f"{r['s']}–{r['e']}", "이 주에 든 행사 일수": len(days),
                     "그중 주말·공휴일": off})
     return out
 
@@ -184,8 +240,8 @@ def _next_round(past):
         return {"다음 회차(문체부 계획)": f"{nxt[0]['s']}–{nxt[0]['e']}"}
     ls = dt.date.fromisoformat(past[-1]["s"])
     return {"다음 회차": (f"다음 회차 일정은 아직 이 서비스에 없어요. 지난 회차({ls.year}년 {ls.month}월)를 바탕으로 한 참고 예측이에요. "
-                      "이용자가 올해 일정을 알려 주면 start_date·end_date에 넣어 다시 부를 것(이 문장을 먼저 전할 것). "
-                      "지난 회차에 실제로 몇 명이 왔는지 물은 것이면 이 결과가 아니라 get_datalab_daily로 그 날짜의 하루 방문자를 보여 줄 것.")}
+                      "이용자가 올해 일정을 알려 주면 forecast_period의 period에 넣어 다시 부를 것(이 문장을 먼저 전할 것). "
+                      "지난 회차에 실제로 몇 명이 왔는지 물은 것이면 이 결과가 아니라 check_festival_visitors로 그 회차의 날짜별 방문자를 보여 줄 것.")}
 
 
 def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
@@ -239,7 +295,7 @@ def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
                     "wo": wo, "raw": raw, "comp": None if c is None else raw - c,
                     "long_hol": A.is_long_holiday(hol.get(wo)), "sus": A.is_suspect(sido, sigungu, wo)})
     use = [x for x in rec if not x["long_hol"] and x["comp"] is not None]
-    shown = [{"연도": x["y"], "주된 주": x["주차"], "기간(계획)": x["기간"],
+    shown = [{"연도": x["y"], "주된 주": x["주차"], "기간": x["기간"],
               "평소 유입 대비 증감률(%)": A._pct(x["raw"]), "(100km 밖 비교 지역 몫 뺀) 보정한 증감률(%)": A._pct(x["comp"]),
               "연휴 주": x["long_hol"], **({"원자료 확인 필요 구간": A.SUSPECT_FLAG} if x["sus"] else {})} for x in rec]
     sus_notes = []

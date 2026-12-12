@@ -358,6 +358,7 @@ def build():
     _watch_today()
     import safe
     side_fail = {}
+    code_warn = []                      # 0.8.0 코드층 경고(끼우기를 막지 않음)
 
     def _no_mail(name, text):
         side_fail[name] = side_fail.get(name, 0) + 1
@@ -386,6 +387,20 @@ def build():
     if bad:
         problems.append(f"코드 묶음과 canon 묶음이 엇갈림: {bad[:10]}")
     step("색인·지역 코드표", t, rows=len(codes))
+
+    # 0.8.0 코드층 C1–C7(server/codes.py) — 서비스는 아직 안 읽음. 실패해도 끼우기를 막지 않고 경고로만 남김
+    t = time.time()
+    code_layer = {}
+    try:
+        import codes as codelayer
+        code_layer = codelayer.build_all(con)
+        con.commit()
+        if code_layer.get("못 바꾼 이름"):
+            code_warn.append(f"코드층: region_id로 못 바꾼 이름 {code_layer['못 바꾼 이름'][:10]}")
+    except Exception as e:  # noqa: BLE001
+        con.rollback()
+        code_warn.append(f"코드층 만들기 실패 {e!r}")
+    step("코드층 C1–C7", t, extra={"표": {k: v for k, v in code_layer.items() if k != "못 바꾼 이름"}})
 
     def code_of(sd, sg):
         """이름 그대로 없으면 같은 곳의 다른 표기(예: 축제 목록의 '광주' → 광주광역시·전남광주통합특별시)."""
@@ -581,7 +596,7 @@ def build():
     empty = [k for k, v in counts.items() if not v]
     if empty:
         problems.append(f"빈 마트: {empty}")
-    warnings = []
+    warnings = list(code_warn)
     if side_fail:
         warnings.append(f"곁가지 실패(지금 서비스와 같은 곁가지 — 안 끼울 까닭은 아님): {side_fail}")
     for t_, n_ in counts.items():                         # 직전보다 크게 줄면 문제

@@ -124,7 +124,7 @@ def region_calendar(db, sido, sigungu, start, end=""):
             ev.append({"종류": "공휴일·연휴", "이름": ", ".join(sorted(set(h[2].split(",")))),
                        "출처": "한국천문연구원 특일 정보"})
         for f in safe.call("축제(일정)", festival.in_week, sido, sigungu, mon, hd_all, default=[]) or []:
-            ev.append({"종류": "축제", "이름": f["축제"], "기간": f["계획 기간"], "출처": "문화체육관광부 지역축제 개최 계획, 언론 보도"})
+            ev.append({"종류": "축제", "이름": f["축제"], "기간": f["기간"], "출처": "문화체육관광부 지역축제 개최 계획, 언론 보도"})
         for b in safe.call("대형 행사(일정)", bigevents.in_range, sido, sigungu, mon, sun, default=[]) or []:
             ev.append({"종류": f"대형 행사({b['종류']})", "이름": b["이름"], "기간": f"{b['시작']}–{b['끝']}",
                        "출처": "정부·주최 측 발표와 보도"})
@@ -195,7 +195,7 @@ def region_calendar(db, sido, sigungu, start, end=""):
                   "'이동 자료에 없는 주'는 유입을 추정하거나 앞뒤 주로 미루어 '많이 왔을 것'이라고 결론 내지 말 것. 자료가 없다고만 말할 것.",
                   "벚꽃·단풍 날짜는 기상청 관측일이다. 웹 기사의 예보·예상 날짜보다 이 날짜를 먼저 말하고, 웹 내용은 출처를 나눠 덧붙일 것.",
                   "지난 기록은 조회한 해를 빼고 계산한다(get_bloom_foliage와 같은 숫자).",
-                  "'그 주 유입'은 analyze_region_week와 같은 계산이다. 더 자세한 판정(비교 지역·평소 값)은 그 도구로 볼 것.",
+                  "'그 주 유입'은 analyze_period(한 주)와 같은 계산이다. 더 자세한 판정(비교 지역·평소 값)은 그 도구로 볼 것.",
                   "축제 일정은 주로 문체부 연초 계획이라 실제와 다를 수 있다(일부는 언론 보도로 확인). 공연은 큰 공연장(3천 석 이상)만 있다. "
                   "날씨는 주마다 '그 주 날씨' 한 줄(관측소 값)이 있고(기간이 31일 안이면 '날마다 날씨'도), 큰 눈·비는 일정에도 넣었다.",
                   daily.WEATHER_RULE,
@@ -240,6 +240,14 @@ def bloom_foliage(db, year, kind):
         if v[0] == kind:
             link.setdefault((v[2], v[3]), []).append((sd, sg, v[1], v[4]))
     groups = []
+    memo, P_of = {}, {}   # 0.8.0 속도(결과 그대로): 공휴일·비교 지역 흐름은 명소끼리 나눠 쓰고, 같은 시군구는 한 번만 준비
+
+    def prep(sd, sg):
+        if (sd, sg) not in P_of:
+            import timing
+            with timing.step("명소 판정 재료"):
+                P_of[(sd, sg)] = safe.call("명소 유입", A.prepare, db, sd, sg, memo)
+        return P_of[(sd, sg)]
     for grp, steps in KIND[kind]:
         rows = []
         for stn in sorted({k[1] for k in D if k[0] == grp and k[3] == year}):
@@ -255,9 +263,9 @@ def bloom_foliage(db, year, kind):
                 if not d:
                     continue
                 mon = d - dt.timedelta(days=d.weekday())
-                P = safe.call("명소 유입", A.prepare, db, sd, sg)
+                P = prep(sd, sg)
                 wo = next((w for w in (P or {}).get("me", {}) if A.week_dates(w)[:10] == mon.isoformat()), None)
-                fest = [f"{x['축제']}({x['계획 기간']})" for x in
+                fest = [f"{x['축제']}({x['기간']})" for x in
                         (safe.call("명소 같은 주 축제", festival.in_week, sd, sg, mon, default=[]) or [])]
                 spots.append({"명소": name, "지역": f"{sd} {sg}", "기준 날짜": f"{step} {d}",
                               **({"같은 주 축제(문체부 계획)": fest,
@@ -277,5 +285,5 @@ def bloom_foliage(db, year, kind):
                    "이 관측일이 있는 해·지점은 웹 기사의 예보·예상 날짜보다 이 날짜를 먼저 말할 것. 웹 내용은 출처를 나눠 덧붙일 것.",
                    "'이동 자료에 없는 주'는 유입을 추정하거나 앞뒤 주로 미루어 결론 내지 말 것. 자료가 없다고만 말할 것.",
                    "'연결된 명소'는 이 서비스가 유입 효과를 확인한 명소만 붙였다. 명소 날짜는 가까운 기상청 지점 날짜로 대신한 것이다.",
-                   "'그 주 유입'은 analyze_region_week와 같은 계산이다. 유입 변화를 벚꽃·단풍 때문이라고 단정하지 말 것(같은 주 축제가 겹치는 경우가 많다).",
+                   "'그 주 유입'은 analyze_period(한 주)와 같은 계산이다. 유입 변화를 벚꽃·단풍 때문이라고 단정하지 말 것(같은 주 축제가 겹치는 경우가 많다).",
                    "유명산 단풍의 산 이름은 관측 지점 이름을 바탕으로 이 서비스가 붙였다."]}
