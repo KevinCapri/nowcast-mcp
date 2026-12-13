@@ -387,7 +387,8 @@ def _main():
             print("손 자료 갱신 알림 확인 실패:", e, flush=True)
         if failed:
             send(f"자료 갱신 실패: {', '.join(failed)}",
-                 "\n\n".join(f"[{n}]\n{st[n].get('last_error', '')}" for n in failed)
+                 "\n\n".join(f"[{n}] 마지막 성공 {(st[n].get('last_ok') or '기록 없음')[:16].replace('T', ' ')}"   # 운영(12-13): 며칠째인지 바로 보이게
+                              f"\n{st[n].get('last_error', '')}" for n in failed)
                  + f"\n\n상태 파일: {STATUS}\n로그: {LOG}")
         return 1 if failed else 0
 
