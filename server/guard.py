@@ -323,17 +323,14 @@ def _region(args: str) -> str:
     return " ".join(str(a.get(k, "")) for k in ("sido", "sigungu") if a.get(k)).strip()
 
 
-def daily_usage(rows):
-    """rows = (at, client, session, args) 시각순. → [{date, client, calls, sessions}] (날짜는 한국 시간 at 앞 10자리)."""
-    calls = collections.Counter()
-    keys = collections.defaultdict(set)
+def _keyed(rows):
+    """rows = (at, client, session, args, ...) 시각순 → (row, 이용 번호). 번호 있으면 번호, 없으면 같은 곳 안에서 시간·지역으로 짐작."""
     last = {}          # client → (시각, 지역, 짐작 번호) — 번호 없는 호출끼리만
     seq = collections.Counter()
-    for at, client, session, args in rows:
-        day = at[:10]
-        calls[(day, client)] += 1
+    for row in rows:
+        at, client, session, args = row[:4]
         if session:
-            keys[(day, client)].add("s" + session)
+            yield row, "s" + session
             continue
         t = dt.datetime.fromisoformat(at)
         rg = _region(args)
@@ -346,9 +343,41 @@ def daily_usage(rows):
             seq[client] += 1
         n = seq[client]
         last[client] = (t, rg or (prev[1] if prev else ""), n)
-        keys[(day, client)].add(f"g{n}")
+        yield row, f"g{n}"
+
+
+def daily_usage(rows):
+    """rows = (at, client, session, args) 시각순. → [{date, client, calls, sessions}] (날짜는 한국 시간 at 앞 10자리)."""
+    calls = collections.Counter()
+    keys = collections.defaultdict(set)
+    for (at, client, *_), k in _keyed(rows):
+        day = at[:10]
+        calls[(day, client)] += 1
+        keys[(day, client)].add(k)
     return [{"date": d, "client": c, "calls": calls[(d, c)], "sessions": len(keys[(d, c)])}
             for d, c in sorted(calls, key=lambda k: (k[0], -calls[k]))]
+
+
+SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20초 안에 Tool 셋 넘게, 입력이 모두 비어 있음(12-11 예)
+
+
+def session_list(rows):
+    """운영(12-13): rows = (at, client, session, args, tool) 시각순 → 이용마다 [{client, start, end, calls, tools, scan}].
+    시작·끝 시각이 있어 아침 브리핑이 우리 TEST 시간대를 빼고 셀 수 있음. scan = 자동 점검으로 짐작(빈 입력으로 Tool 여럿을 훑음)."""
+    g = {}
+    for (at, client, session, args, tool), k in _keyed(rows):
+        x = g.setdefault((client, k), {"client": client, "start": at, "end": at, "calls": 0, "tools": [], "empty": True})
+        x["end"] = at; x["calls"] += 1
+        if tool not in x["tools"]:
+            x["tools"].append(tool)
+        if (args or "{}").strip() not in ("{}", ""):
+            x["empty"] = False
+    out = []
+    for x in sorted(g.values(), key=lambda v: v["start"]):
+        sec = (dt.datetime.fromisoformat(x["end"]) - dt.datetime.fromisoformat(x["start"])).total_seconds()
+        x["scan"] = bool(x.pop("empty") and len(x["tools"]) >= SCAN_TOOLS and sec <= SCAN_SEC)
+        out.append(x)
+    return out
 
 
 def usage_summary(since):
@@ -389,7 +418,11 @@ def usage_summary(since):
         auto = [dict(zip(("date", "client", "calls"), r)) for r in con.execute(
             "SELECT substr(at,1,10), COALESCE(NULLIF(client,''),'기록 전'), COUNT(*) FROM usage "
             "WHERE at>=? AND COALESCE(auto,0)=1 GROUP BY 1, 2 ORDER BY 1", (since,))]
+        sessions = session_list(con.execute(f"SELECT at, COALESCE(NULLIF(client,''),'기록 전'), COALESCE(session,''), "
+                                            f"COALESCE(args,''), tool FROM usage WHERE {cond} ORDER BY at",
+                                            (since7, MONITOR_CLIENT)).fetchall())
         return {"since": since, "tools": tools, "clients": clients, "auto": auto,
+                "sessions_since": since7, "sessions": sessions,
                 "cant_since": since7, "cant": sorted(cant.values(), key=lambda x: -x["calls"]),
                 "last24": {"since": since24, "calls": c24, "sessions": s24},
                 "daily_rule": {"gap_min": SESSION_GAP_MIN, "switch_min": SESSION_SWITCH_MIN}, "daily": daily}

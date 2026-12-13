@@ -189,6 +189,14 @@ def _page(days):
         out.append("</table>" if rs else '</table><p class="none">기록 없음</p>')
         return "".join(out)
     rec_html = [rec_table(mcp, 50)]
+    # 운영(12-13): 이용 목록 — 시작·끝 시각과 자동 점검 짐작(브리핑 PLY 세기와 같은 기준, guard.session_list)
+    ss = guard.session_list([(r[0], r[5] or "기록 전", r[6], r[2], r[1]) for r in allmcp])
+    ss_html = ['<table class="list"><tr><th>시작–끝</th><th>어디서</th><th>콜</th><th>도구</th><th>짐작</th></tr>']
+    for x in ss[-30:][::-1]:
+        ss_html.append(f"<tr><td>{_e(x['start'][5:16].replace('T', ' '))}–{_e(x['end'][11:16])}</td><td>{_e(x['client'])}</td>"
+                       f"<td>{x['calls']}</td><td class='a'>{_e('·'.join(TOOL_KO.get(t, t) for t in x['tools']))}</td>"
+                       f"<td>{'자동 점검' if x['scan'] else '–'}</td></tr>")
+    ss_html.append("</table>" if ss else '</table><p class="none">기록 없음</p>')
     rec_web = rec_table(web, 20)
 
     try:
@@ -266,6 +274,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="card"><h2>사이트 조회</h2>{_bars(webk)}</div>
 <div class="card"><h2>많이 물은 지역 (상위 15)</h2>{_bars(reg_rows)}</div>
 </div>
+<div class="card"><h2>최근 이용 30개(자동 점검 짐작 = 빈 입력으로 20초 안에 Tool 셋 넘게)</h2>{''.join(ss_html)}</div>
 <div class="card"><h2>최근 MCP 호출 50건</h2>{''.join(rec_html)}</div>
 <div class="card"><h2>최근 사이트 조회 20건</h2>{rec_web}</div>
 <div class="card"><h2>들어온 의견 (최근 50건)</h2>{''.join(fb_html)}</div>
