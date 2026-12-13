@@ -110,6 +110,7 @@ def _db_path():
 
 
 _wlock = threading.Lock()
+_old_fixed = [False]
 
 
 def _con():
@@ -129,6 +130,12 @@ def _con():
         for (t,) in con.execute("SELECT DISTINCT tool FROM usage").fetchall():
             if is_auto(t or ""):
                 con.execute("UPDATE usage SET auto=1 WHERE tool=?", (t,))
+        con.commit()
+    if not _old_fixed[0]:            # 운영(12-13): 0.8.0 뒤 옛 이름 호출이 자동 점검(auto=1)으로 남은 기록을 한 번 바로잡음
+        _old_fixed[0] = True
+        q = ",".join("?" * len(OLD_TOOLS))
+        con.execute(f"UPDATE usage SET auto=0, cant=CASE WHEN ok=0 AND COALESCE(cant,'')='' THEN ? ELSE cant END "
+                    f"WHERE auto=1 AND tool IN ({q})", (OLD_CANT, *sorted(OLD_TOOLS)))
         con.commit()
     con.execute("CREATE TABLE IF NOT EXISTS slow(at TEXT, tool TEXT, args TEXT, ms INT, client TEXT, cold INT, "
                 "steps TEXT)")
@@ -214,6 +221,14 @@ def tool_calls(body: bytes):
     return out
 
 
+# 0.8.0에서 없어진 옛 Tool 이름 여덟(옛 → 새 짝은 0.8.0 재설계 9_Tool_매핑테이블). 도구 목록을 새로 받지 않은 연결이
+# 부르면 MCP 기본 오류('Unknown tool')로 끝나는데, 이건 자동 점검이 아니라 실제 이용자가 실패한 것이라 이용 집계에
+# 넣고 '못 한 응답'의 이유로 따로 셈(운영, 결과 그대로).
+OLD_TOOLS = frozenset({"analyze_region_week", "get_datalab_daily", "compare_same_week", "estimate_life_pop",
+                       "get_region_calendar", "forecast_festival", "find_unusual_regions", "get_movement"})
+OLD_CANT = "옛 Tool 이름(도구 목록 새로 고침 전)"
+
+
 def is_auto(tool: str) -> int:
     """자동 점검으로 보는 호출(0.7.6): 이름이 '__'로 시작하는 연결 검사(__verifymcp_auth_probe… 등)와
     이 서비스에 없는 Tool 이름(아무 글자 시험). 사이트 조회(web:)는 아님. 같은 시각에 Tool 여럿을 부르는 것은
@@ -222,6 +237,8 @@ def is_auto(tool: str) -> int:
         return 0
     if tool.startswith("__"):
         return 1
+    if tool in OLD_TOOLS:
+        return 0
     try:
         from server import TOOLS
     except Exception:
@@ -245,7 +262,8 @@ def record(calls, ok, ms, client="", steps=None, session="", meta=""):
                 con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant, auto) "
                                 "VALUES (?,?,?,?,?,?,?,?,?,?)",
                                 [(at, t, a, int(ok), int(ms),
-                                  client or ("사이트" if t.startswith("web:") else ""), session, meta, cant, is_auto(t))
+                                  client or ("사이트" if t.startswith("web:") else ""), session, meta,
+                                  OLD_CANT if (t in OLD_TOOLS and not ok and not cant) else cant, is_auto(t))
                                  for t, a in calls])
                 if slow:
                     con.executemany("INSERT INTO slow(at, tool, args, ms, client, cold, steps) VALUES (?,?,?,?,?,?,?)",

@@ -154,8 +154,46 @@ def input_check():
     return []
 
 
+def expected_version():
+    import re
+    src = (HERE.parent / "server" / "server.py").read_text(encoding="utf-8")
+    m = re.search(r'^VERSION = "([^"]+)"', src, flags=re.M)
+    return m.group(1) if m else ""
+
+
+def server_version():
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "live_check", "version": "1"}}}
+    try:
+        r = requests.post(URL, json=body, timeout=60,
+                          headers={"Accept": "application/json, text/event-stream", "User-Agent": "insight-monitor live_check"})
+        t = r.text
+        if t.lstrip().startswith("event:") or "data:" in t[:200]:
+            t = next(l[5:] for l in t.splitlines() if l.startswith("data:"))
+        return ((json.loads(t).get("result") or {}).get("serverInfo") or {}).get("version", "")
+    except Exception as e:  # noqa: BLE001
+        return f"(못 읽음 {type(e).__name__})"
+
+
+def wait_version(limit=900, step=30):
+    """운영(12-13): 배포 뒤 서버가 새 판으로 바뀐 걸 확인하고 시험을 시작 — 0.8.0 첫 실행은 옛 서버에 돌아 문제 39가 났음."""
+    want, t0, got = expected_version(), time.time(), ""
+    while want:
+        got = server_version()
+        if got == want:
+            print(f"서버 판 {got} 확인({time.time() - t0:.0f}초 기다림)")
+            return True
+        if time.time() - t0 > limit:
+            print(f"  문제: 서버 판이 {limit // 60}분 안에 {want}로 안 바뀜(지금 {got}) — 시험을 돌리지 않음")
+            return False
+        time.sleep(step)
+    return True
+
+
 def main():
     t = time.time()
+    if "--save" not in sys.argv and not wait_version():
+        sys.exit(1)
     now = run()
     if "--save" in sys.argv:
         path = Path(sys.argv[sys.argv.index("--save") + 1]) if len(sys.argv) > sys.argv.index("--save") + 1 else BASE
