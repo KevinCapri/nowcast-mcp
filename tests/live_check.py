@@ -176,7 +176,7 @@ def server_version():
 
 
 def wait_version(limit=900, step=30):
-    """운영(12-13): 배포 뒤 서버가 새 판으로 바뀐 걸 확인하고 시험을 시작 — 0.8.0 첫 실행은 옛 서버에 돌아 문제 39가 났음."""
+    """운영(12-13): 배포 뒤 서버가 새 판으로 바뀐 걸 확인하고 시험을 시작(배포 직후 옛 서버에 시험이 도는 것을 막음)."""
     want, t0, got = expected_version(), time.time(), ""
     while want:
         got = server_version()

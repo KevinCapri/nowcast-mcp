@@ -223,7 +223,7 @@ def tool_calls(body: bytes):
     return out
 
 
-# 0.8.0에서 없어진 옛 Tool 이름 여덟(옛 → 새 짝은 0.8.0 재설계 9_Tool_매핑테이블). 도구 목록을 새로 받지 않은 연결이
+# 0.8.0에서 없어진 옛 Tool 이름 여덟. 도구 목록을 새로 받지 않은 연결이
 # 부르면 MCP 기본 오류('Unknown tool')로 끝나는데, 이건 자동 점검이 아니라 실제 이용자가 실패한 것이라 이용 집계에
 # 넣고 '못 한 응답'의 이유로 따로 셈(운영, 결과 그대로).
 OLD_TOOLS = frozenset({"analyze_region_week", "get_datalab_daily", "compare_same_week", "estimate_life_pop",
@@ -358,7 +358,7 @@ def daily_usage(rows):
             for d, c in sorted(calls, key=lambda k: (k[0], -calls[k]))]
 
 
-SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20초 안에 Tool 셋 이상, 입력이 모두 비어 있음(12-11 예)
+SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20초 안에 Tool 셋 이상, 입력이 모두 비어 있음
 
 
 def session_list(rows):

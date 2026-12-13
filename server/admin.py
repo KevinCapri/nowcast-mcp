@@ -189,7 +189,7 @@ def _page(days):
         out.append("</table>" if rs else '</table><p class="none">기록 없음</p>')
         return "".join(out)
     rec_html = [rec_table(mcp, 50)]
-    # 운영(12-13): 이용 목록 — 시작·끝 시각과 자동 점검 짐작(브리핑 PLY 세기와 같은 기준, guard.session_list)
+    # 운영(12-13): 이용 목록 — 시작·끝 시각과 자동 점검 짐작(이용 요약과 같은 기준, guard.session_list)
     ss = guard.session_list([(r[0], r[5] or "기록 전", r[6], r[2], r[1]) for r in allmcp])
     ss_html = ['<table class="list"><tr><th>시작–끝</th><th>어디서</th><th>콜</th><th>도구</th><th>짐작</th></tr>']
     for x in ss[-30:][::-1]:
