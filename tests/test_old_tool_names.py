@@ -45,3 +45,18 @@ assert "get_datalab_daily" in tools and "compare_same_week" in tools and "__mcp_
 reasons = {c["reason"]: c["calls"] for c in u["cant"]}
 assert reasons.get(guard.OLD_CANT) == 3, reasons
 print("ok")
+
+# 운영(12-13): '기타'만 User-Agent 앞부분을 남김
+assert guard.ua_part("Mozilla/5.0 (X11) SomeBot/1.2 " + "x" * 100, "기타").startswith("Mozilla/5.0") and len(guard.ua_part("y" * 100, "기타")) == guard.UA_KEEP
+assert guard.ua_part("Claude-User/1.0", "Claude") == ""
+guard.record([("list_regions", "{}")], True, 3, "기타", ua=guard.ua_part("playmcp-test/0.1", "기타"))
+row = None
+for _ in range(60):          # 기록은 따로 도는 일꾼이 씀(is_auto가 server를 불러오느라 몇 초 걸릴 수 있음)
+    time.sleep(0.5)
+    con = guard._con()
+    row = con.execute("SELECT ua FROM usage WHERE tool='list_regions'").fetchone()
+    con.close()
+    if row:
+        break
+assert row == ("playmcp-test/0.1",), row
+print("ok ua")

@@ -217,8 +217,9 @@ class RequestLog:
         finally:
             ok = status[0] == 200 and b'"isError":true' not in resp[0] and b'"error"' not in resp[0][:200]
             rec = timing.end() if calls else None
-            guard.record(calls, ok, (time.time() - t0) * 1000, guard.client_name(hd.get("user-agent", "")), rec,
-                         session=session, meta=guard.meta_keys(body))
+            cl = guard.client_name(hd.get("user-agent", ""))
+            guard.record(calls, ok, (time.time() - t0) * 1000, cl, rec,
+                         session=session, meta=guard.meta_keys(body), ua=guard.ua_part(hd.get("user-agent", ""), cl))
             if REQUEST_LOG:
                 print(f"[req] {scope['method']} {scope['path']} ua={hd.get('user-agent', '')[:60]!r} sid={session[:4] or '-'} {_summary(body)} "
                       f"-> {status[0]} {resp[0][:300]!r}", flush=True)

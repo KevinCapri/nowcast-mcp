@@ -131,6 +131,8 @@ def _con():
             if is_auto(t or ""):
                 con.execute("UPDATE usage SET auto=1 WHERE tool=?", (t,))
         con.commit()
+    if "ua" not in cols:             # 운영(12-13): '기타'로만 남던 호출이 누군지(PlayMCP·Glama·점검) 가리려고 UA 앞부분
+        con.execute("ALTER TABLE usage ADD COLUMN ua TEXT DEFAULT ''")
     if not _old_fixed[0]:            # 운영(12-13): 0.8.0 뒤 옛 이름 호출이 자동 점검(auto=1)으로 남은 기록을 한 번 바로잡음
         _old_fixed[0] = True
         q = ",".join("?" * len(OLD_TOOLS))
@@ -246,7 +248,15 @@ def is_auto(tool: str) -> int:
     return int(tool not in TOOLS)
 
 
-def record(calls, ok, ms, client="", steps=None, session="", meta=""):
+UA_KEEP = 60
+
+
+def ua_part(user_agent: str, client: str) -> str:
+    """이용 기록에 남길 User-Agent 앞부분(운영 12-13): 이름을 못 붙인 '기타'만 앞 UA_KEEP자. 이름을 아는 곳은 남기지 않음."""
+    return (user_agent or "").strip()[:UA_KEEP] if client == "기타" else ""
+
+
+def record(calls, ok, ms, client="", steps=None, session="", meta="", ua=""):
     if not calls:
         return
     cold = int(time.time() - _reloaded[0] < COLD_SEC + ms / 1000)
@@ -259,11 +269,11 @@ def record(calls, ok, ms, client="", steps=None, session="", meta=""):
                 con = _con()
                 now = dt.datetime.now(KST)
                 at = now.isoformat(timespec="seconds")
-                con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant, auto) "
-                                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant, auto, ua) "
+                                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                                 [(at, t, a, int(ok), int(ms),
                                   client or ("사이트" if t.startswith("web:") else ""), session, meta,
-                                  OLD_CANT if (t in OLD_TOOLS and not ok and not cant) else cant, is_auto(t))
+                                  OLD_CANT if (t in OLD_TOOLS and not ok and not cant) else cant, is_auto(t), ua)
                                  for t, a in calls])
                 if slow:
                     con.executemany("INSERT INTO slow(at, tool, args, ms, client, cold, steps) VALUES (?,?,?,?,?,?,?)",
