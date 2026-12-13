@@ -358,7 +358,7 @@ def daily_usage(rows):
             for d, c in sorted(calls, key=lambda k: (k[0], -calls[k]))]
 
 
-SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20초 안에 Tool 셋 넘게, 입력이 모두 비어 있음(12-11 예)
+SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20초 안에 Tool 셋 이상, 입력이 모두 비어 있음(12-11 예)
 
 
 def session_list(rows):

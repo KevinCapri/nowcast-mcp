@@ -274,7 +274,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="card"><h2>사이트 조회</h2>{_bars(webk)}</div>
 <div class="card"><h2>많이 물은 지역 (상위 15)</h2>{_bars(reg_rows)}</div>
 </div>
-<div class="card"><h2>최근 이용 30개(자동 점검 짐작 = 빈 입력으로 20초 안에 Tool 셋 넘게)</h2>{''.join(ss_html)}</div>
+<div class="card"><h2>최근 이용 30개(자동 점검 짐작 = 빈 입력으로 20초 안에 Tool 셋 이상)</h2>{''.join(ss_html)}</div>
 <div class="card"><h2>최근 MCP 호출 50건</h2>{''.join(rec_html)}</div>
 <div class="card"><h2>최근 사이트 조회 20건</h2>{rec_web}</div>
 <div class="card"><h2>들어온 의견 (최근 50건)</h2>{''.join(fb_html)}</div>

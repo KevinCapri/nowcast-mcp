@@ -1,4 +1,4 @@
-"""운영(12-13): 이용마다 시작·끝 시각과 자동 점검 짐작(빈 입력으로 20초 안에 Tool 셋 넘게)."""
+"""운영(12-13): 이용마다 시작·끝 시각과 자동 점검 짐작(빈 입력으로 20초 안에 Tool 셋 이상)."""
 import sys, json, datetime as dt
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
