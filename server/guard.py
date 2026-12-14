@@ -363,7 +363,7 @@ SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20�
 
 def session_list(rows):
     """운영(12-13): rows = (at, client, session, args, tool) 시각순 → 이용마다 [{client, start, end, calls, tools, scan}].
-    시작·끝 시각이 있어 아침 브리핑이 우리 TEST 시간대를 빼고 셀 수 있음. scan = 자동 점검으로 짐작(빈 입력으로 Tool 여럿을 훑음)."""
+    시작·끝 시각이 있어 운영 쪽 시험 시간대를 빼고 셀 수 있음. scan = 자동 점검으로 짐작(빈 입력으로 Tool 여럿을 훑음)."""
     g = {}
     for (at, client, session, args, tool), k in _keyed(rows):
         x = g.setdefault((client, k), {"client": client, "start": at, "end": at, "calls": 0, "tools": [], "empty": True})
