@@ -110,6 +110,7 @@ def _db_path():
 
 
 _wlock = threading.Lock()
+_old_fixed = [False]
 
 
 def _con():
@@ -129,6 +130,14 @@ def _con():
         for (t,) in con.execute("SELECT DISTINCT tool FROM usage").fetchall():
             if is_auto(t or ""):
                 con.execute("UPDATE usage SET auto=1 WHERE tool=?", (t,))
+        con.commit()
+    if "ua" not in cols:             # 운영(12-13): '기타'로만 남던 호출이 누군지(PlayMCP·Glama·점검) 가리려고 UA 앞부분
+        con.execute("ALTER TABLE usage ADD COLUMN ua TEXT DEFAULT ''")
+    if not _old_fixed[0]:            # 운영(12-13): 0.8.0 뒤 옛 이름 호출이 자동 점검(auto=1)으로 남은 기록을 한 번 바로잡음
+        _old_fixed[0] = True
+        q = ",".join("?" * len(OLD_TOOLS))
+        con.execute(f"UPDATE usage SET auto=0, cant=CASE WHEN ok=0 AND COALESCE(cant,'')='' THEN ? ELSE cant END "
+                    f"WHERE auto=1 AND tool IN ({q})", (OLD_CANT, *sorted(OLD_TOOLS)))
         con.commit()
     con.execute("CREATE TABLE IF NOT EXISTS slow(at TEXT, tool TEXT, args TEXT, ms INT, client TEXT, cold INT, "
                 "steps TEXT)")
@@ -214,6 +223,14 @@ def tool_calls(body: bytes):
     return out
 
 
+# 0.8.0에서 없어진 옛 Tool 이름 여덟. 도구 목록을 새로 받지 않은 연결이
+# 부르면 MCP 기본 오류('Unknown tool')로 끝나는데, 이건 자동 점검이 아니라 실제 이용자가 실패한 것이라 이용 집계에
+# 넣고 '못 한 응답'의 이유로 따로 셈(운영, 결과 그대로).
+OLD_TOOLS = frozenset({"analyze_region_week", "get_datalab_daily", "compare_same_week", "estimate_life_pop",
+                       "get_region_calendar", "forecast_festival", "find_unusual_regions", "get_movement"})
+OLD_CANT = "옛 Tool 이름(도구 목록 새로 고침 전)"
+
+
 def is_auto(tool: str) -> int:
     """자동 점검으로 보는 호출(0.7.6): 이름이 '__'로 시작하는 연결 검사(__verifymcp_auth_probe… 등)와
     이 서비스에 없는 Tool 이름(아무 글자 시험). 사이트 조회(web:)는 아님. 같은 시각에 Tool 여럿을 부르는 것은
@@ -222,6 +239,8 @@ def is_auto(tool: str) -> int:
         return 0
     if tool.startswith("__"):
         return 1
+    if tool in OLD_TOOLS:
+        return 0
     try:
         from server import TOOLS
     except Exception:
@@ -229,7 +248,15 @@ def is_auto(tool: str) -> int:
     return int(tool not in TOOLS)
 
 
-def record(calls, ok, ms, client="", steps=None, session="", meta=""):
+UA_KEEP = 60
+
+
+def ua_part(user_agent: str, client: str) -> str:
+    """이용 기록에 남길 User-Agent 앞부분(운영 12-13): 이름을 못 붙인 '기타'만 앞 UA_KEEP자. 이름을 아는 곳은 남기지 않음."""
+    return (user_agent or "").strip()[:UA_KEEP] if client == "기타" else ""
+
+
+def record(calls, ok, ms, client="", steps=None, session="", meta="", ua=""):
     if not calls:
         return
     cold = int(time.time() - _reloaded[0] < COLD_SEC + ms / 1000)
@@ -242,10 +269,11 @@ def record(calls, ok, ms, client="", steps=None, session="", meta=""):
                 con = _con()
                 now = dt.datetime.now(KST)
                 at = now.isoformat(timespec="seconds")
-                con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant, auto) "
-                                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                con.executemany("INSERT INTO usage(at, tool, args, ok, ms, client, session, meta, cant, auto, ua) "
+                                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                                 [(at, t, a, int(ok), int(ms),
-                                  client or ("사이트" if t.startswith("web:") else ""), session, meta, cant, is_auto(t))
+                                  client or ("사이트" if t.startswith("web:") else ""), session, meta,
+                                  OLD_CANT if (t in OLD_TOOLS and not ok and not cant) else cant, is_auto(t), ua)
                                  for t, a in calls])
                 if slow:
                     con.executemany("INSERT INTO slow(at, tool, args, ms, client, cold, steps) VALUES (?,?,?,?,?,?,?)",
@@ -295,17 +323,14 @@ def _region(args: str) -> str:
     return " ".join(str(a.get(k, "")) for k in ("sido", "sigungu") if a.get(k)).strip()
 
 
-def daily_usage(rows):
-    """rows = (at, client, session, args) 시각순. → [{date, client, calls, sessions}] (날짜는 한국 시간 at 앞 10자리)."""
-    calls = collections.Counter()
-    keys = collections.defaultdict(set)
+def _keyed(rows):
+    """rows = (at, client, session, args, ...) 시각순 → (row, 이용 번호). 번호 있으면 번호, 없으면 같은 곳 안에서 시간·지역으로 짐작."""
     last = {}          # client → (시각, 지역, 짐작 번호) — 번호 없는 호출끼리만
     seq = collections.Counter()
-    for at, client, session, args in rows:
-        day = at[:10]
-        calls[(day, client)] += 1
+    for row in rows:
+        at, client, session, args = row[:4]
         if session:
-            keys[(day, client)].add("s" + session)
+            yield row, "s" + session
             continue
         t = dt.datetime.fromisoformat(at)
         rg = _region(args)
@@ -318,9 +343,41 @@ def daily_usage(rows):
             seq[client] += 1
         n = seq[client]
         last[client] = (t, rg or (prev[1] if prev else ""), n)
-        keys[(day, client)].add(f"g{n}")
+        yield row, f"g{n}"
+
+
+def daily_usage(rows):
+    """rows = (at, client, session, args) 시각순. → [{date, client, calls, sessions}] (날짜는 한국 시간 at 앞 10자리)."""
+    calls = collections.Counter()
+    keys = collections.defaultdict(set)
+    for (at, client, *_), k in _keyed(rows):
+        day = at[:10]
+        calls[(day, client)] += 1
+        keys[(day, client)].add(k)
     return [{"date": d, "client": c, "calls": calls[(d, c)], "sessions": len(keys[(d, c)])}
             for d, c in sorted(calls, key=lambda k: (k[0], -calls[k]))]
+
+
+SCAN_SEC, SCAN_TOOLS = 20, 3     # 자동 점검으로 짐작하는 이용: 20초 안에 Tool 셋 이상, 입력이 모두 비어 있음
+
+
+def session_list(rows):
+    """운영(12-13): rows = (at, client, session, args, tool) 시각순 → 이용마다 [{client, start, end, calls, tools, scan}].
+    시작·끝 시각이 있어 운영 쪽 시험 시간대를 빼고 셀 수 있음. scan = 자동 점검으로 짐작(빈 입력으로 Tool 여럿을 훑음)."""
+    g = {}
+    for (at, client, session, args, tool), k in _keyed(rows):
+        x = g.setdefault((client, k), {"client": client, "start": at, "end": at, "calls": 0, "tools": [], "empty": True})
+        x["end"] = at; x["calls"] += 1
+        if tool not in x["tools"]:
+            x["tools"].append(tool)
+        if (args or "{}").strip() not in ("{}", ""):
+            x["empty"] = False
+    out = []
+    for x in sorted(g.values(), key=lambda v: v["start"]):
+        sec = (dt.datetime.fromisoformat(x["end"]) - dt.datetime.fromisoformat(x["start"])).total_seconds()
+        x["scan"] = bool(x.pop("empty") and len(x["tools"]) >= SCAN_TOOLS and sec <= SCAN_SEC)
+        out.append(x)
+    return out
 
 
 def usage_summary(since):
@@ -361,7 +418,11 @@ def usage_summary(since):
         auto = [dict(zip(("date", "client", "calls"), r)) for r in con.execute(
             "SELECT substr(at,1,10), COALESCE(NULLIF(client,''),'기록 전'), COUNT(*) FROM usage "
             "WHERE at>=? AND COALESCE(auto,0)=1 GROUP BY 1, 2 ORDER BY 1", (since,))]
+        sessions = session_list(con.execute(f"SELECT at, COALESCE(NULLIF(client,''),'기록 전'), COALESCE(session,''), "
+                                            f"COALESCE(args,''), tool FROM usage WHERE {cond} ORDER BY at",
+                                            (since7, MONITOR_CLIENT)).fetchall())
         return {"since": since, "tools": tools, "clients": clients, "auto": auto,
+                "sessions_since": since7, "sessions": sessions,
                 "cant_since": since7, "cant": sorted(cant.values(), key=lambda x: -x["calls"]),
                 "last24": {"since": since24, "calls": c24, "sessions": s24},
                 "daily_rule": {"gap_min": SESSION_GAP_MIN, "switch_min": SESSION_SWITCH_MIN}, "daily": daily}

@@ -60,6 +60,10 @@ jobs:
         run: python tests/test_070_additions.py
       - name: 날짜별 이용 수(번호·시간·지역 짐작)
         run: python tests/test_usage_daily.py
+      - name: 옛 Tool 이름 호출을 이용자 실패로 셈(자동 점검 아님)
+        run: python tests/test_old_tool_names.py
+      - name: 이용 목록(시작·끝 시각·자동 점검 짐작)
+        run: python tests/test_session_list.py
       - name: 인구감소지역 지정 이력(0.7.3 기간별 목록)
         run: python tests/test_depop_history.py
       - name: 한국 날짜(0.7.7 — 앱 시계가 UTC여도 00–09시 경계)

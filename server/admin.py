@@ -105,7 +105,7 @@ def _bars(rows, width=170):
 def _page(days):
     con = guard._con()
     since = (dt.datetime.now(KST) - dt.timedelta(days=days)).isoformat()
-    rows = con.execute("SELECT at, tool, args, ok, ms, COALESCE(client,''), COALESCE(session,''), COALESCE(cant,'') FROM usage WHERE at>=? "
+    rows = con.execute("SELECT at, tool, args, ok, ms, COALESCE(client,''), COALESCE(session,''), COALESCE(cant,''), COALESCE(ua,'') FROM usage WHERE at>=? "
                        "AND COALESCE(client,'')!='측정' ORDER BY at", (since,)).fetchall()
     con.close()
     allmcp = [r for r in rows if not r[1].startswith("web:")]
@@ -182,13 +182,22 @@ def _page(days):
 
     def rec_table(rs, n):
         out = ['<table class="list"><tr><th>세션</th><th>시각</th><th>어디서</th><th>도구</th><th>입력</th><th>결과</th><th>걸린 시간</th><th>못 한 이유</th></tr>']
-        for at, tool, args, ok, ms, client, sess, cant in rs[-n:][::-1]:
-            out.append(f"<tr><td>{_e(sess[:4] or '–')}</td><td>{_e(at[5:16].replace('T', ' '))}</td><td>{_e(client or '–')}</td>"
+        for at, tool, args, ok, ms, client, sess, cant, ua in rs[-n:][::-1]:
+            where = f"{client}({ua})" if (client and ua) else (client or '–')   # 운영(12-13): '기타'는 UA 앞부분을 함께
+            out.append(f"<tr><td>{_e(sess[:4] or '–')}</td><td>{_e(at[5:16].replace('T', ' '))}</td><td>{_e(where)}</td>"
                        f"<td>{_e(TOOL_KO.get(tool, tool))}</td><td class='a'>{_e(_args(args)[:120])}</td>"
                        f"<td>{'성공' if ok else '<b class=bad>실패</b>'}</td><td>{ms:,}ms</td><td class='a'>{_e(cant or '–')}</td></tr>")
         out.append("</table>" if rs else '</table><p class="none">기록 없음</p>')
         return "".join(out)
     rec_html = [rec_table(mcp, 50)]
+    # 운영(12-13): 이용 목록 — 시작·끝 시각과 자동 점검 짐작(이용 요약과 같은 기준, guard.session_list)
+    ss = guard.session_list([(r[0], r[5] or "기록 전", r[6], r[2], r[1]) for r in allmcp])
+    ss_html = ['<table class="list"><tr><th>시작–끝</th><th>어디서</th><th>콜</th><th>도구</th><th>짐작</th></tr>']
+    for x in ss[-30:][::-1]:
+        ss_html.append(f"<tr><td>{_e(x['start'][5:16].replace('T', ' '))}–{_e(x['end'][11:16])}</td><td>{_e(x['client'])}</td>"
+                       f"<td>{x['calls']}</td><td class='a'>{_e('·'.join(TOOL_KO.get(t, t) for t in x['tools']))}</td>"
+                       f"<td>{'자동 점검' if x['scan'] else '–'}</td></tr>")
+    ss_html.append("</table>" if ss else '</table><p class="none">기록 없음</p>')
     rec_web = rec_table(web, 20)
 
     try:
@@ -266,6 +275,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="card"><h2>사이트 조회</h2>{_bars(webk)}</div>
 <div class="card"><h2>많이 물은 지역 (상위 15)</h2>{_bars(reg_rows)}</div>
 </div>
+<div class="card"><h2>최근 이용 30개(자동 점검 짐작 = 빈 입력으로 20초 안에 Tool 셋 이상)</h2>{''.join(ss_html)}</div>
 <div class="card"><h2>최근 MCP 호출 50건</h2>{''.join(rec_html)}</div>
 <div class="card"><h2>최근 사이트 조회 20건</h2>{rec_web}</div>
 <div class="card"><h2>들어온 의견 (최근 50건)</h2>{''.join(fb_html)}</div>
