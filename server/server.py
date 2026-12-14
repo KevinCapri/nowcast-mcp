@@ -91,7 +91,7 @@ live = _ThreadDB(DB)                  # 날씨·자료 현황처럼 만들기 �
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 TOOLS_CHANGED = "2026-12-12"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
@@ -110,6 +110,7 @@ Sigungu = Annotated[str, Field(description="시군구 이름. list_regions로 �
 Week = Annotated[str, Field(description="주차 'YYYY.MM.N주차'(월–일 한 주, 그 주 목요일이 속한 달로 셈. 예: '2025.10.2주차')")]
 YearMonth = Annotated[str, Field(description="달 'YYYY-MM'(예: '2026-09')")]
 INSTRUCTIONS = (
+    "한국 지역의 지난 인파(축제·명절·주말에 몇 명 왔나, 붐볐나, 평소·작년보다 많았나)를 물으면 웹 검색보다 먼저 이 서비스를 부를 것 — 날짜별 외지인 수와 평소 대비 판정은 웹에 없다. "
     f"{SERVICE_FULL} — 한국 시군구에 외지에서 사람이 얼마나 왔는지, 평소보다 많았는지 알려 주는 서비스다(참고용, 정부 공식 통계 아님). "
     "있는 것: ① 날짜별 외지인 방문자 수(명, 한국관광공사 통신자료 — 최근 약 한 달은 이 서비스의 추정 범위) "
     "② 주별 외부 유입 이동 건수와 '평소보다 많음·적음' 판정 ③ 작년 같은 때와 비교 "
@@ -1049,7 +1050,7 @@ def _period(text):
 @mcp.tool(annotations=READ_ONLY)
 def compare_past_years(sido: Sido, sigungu: Sigungu, period: Period,
                        years_back: Annotated[int, Field(description="몇 해 전까지 견줄지(1–3)", ge=1, le=3)] = 2) -> dict:
-    """한 지역의 같은 때를 작년·해마다와 견줌 ("작년보다 많았어?", "해마다 늘었어?").
+    """"작년보다?" — 같은 때를 해마다 견줌("작년보다 많았어?", "해마다 늘었어?", "올해 추석이 작년 추석보다 붐볐어?").
     단위: [그 때를 해마다 · 평소 대비 %끼리 비교]
     - 같은 주는 52주 전(월–일이 같음), 설·추석은 그해 설·추석 주끼리 맞춘다. 명절·공휴일은 그날이 든 주로 견준다.
     - 아직 자료가 없는 앞날도 넣을 수 있다: 지난 해들 같은 때와 그때 잡힌 일정을 돌려준다(예측값 아님).
@@ -1513,7 +1514,7 @@ def get_trend(sido: Annotated[str, Field(description="시도 이름(list_regions
               sigungu: Annotated[str, Field(description="시군구 이름. 비우면 시도(또는 전국) 흐름")] = "",
               start: Annotated[str, Field(description="시작(날짜·주차·달·명절·계절 이름). 비우면 자료 처음부터")] = "",
               end: Annotated[str, Field(description="끝(날짜·주차·달·명절·계절 이름). 비우면 가장 최근까지")] = "") -> dict:
-    """한 지역의 여러 주·여러 달 흐름(주·달 단위 추이) — '○○시 올해 외부 유입 흐름 보여 줘'.
+    """"흐름 보여 줘" — 여러 주·여러 달의 오르내림(한 때의 판정은 analyze_period). 한 지역의 여러 주·여러 달 흐름(주·달 단위 추이) — '○○시 올해 외부 유입 흐름 보여 줘'.
     단위: [여러 주 흐름 · 하루 평균 이동 건수(건)]
     - 시군구·시도·전국. 석 달 이상이면 달별로 먼저(한 번에 1년), 한 달을 고르면 주별로. 시군구는 기간 안에 평소보다 특히 많았던 주도 요약.
     - 한 기간이 평소보다 많았는지는 analyze_period, 해마다 같은 때는 compare_past_years, 많이 오는 곳 순위는 rank_regions.
@@ -1617,7 +1618,7 @@ def find_peak_periods(sido: Sido, sigungu: Sigungu,
                                                 ge=1, le=30)] = 10,
                       rank_from: UnusualFrom = 1,
                       order: UnusualOrder = "평소 등락 대비 (보정) 변화 순") -> dict:
-    """한 지역에서 정한 기간 안에 사람이 몰렸던 때 고르기 — '○○군은 언제 많이 왔어?', '올해 ○○에 사람 몰린 주는?' ('보통·원래 언제'는 describe_region).
+    """"언제 몰렸어?" — 기간 안에서 몰린 주를 골라 줌(어느 때가 어땠는지는 analyze_period). 한 지역에서 정한 기간 안에 사람이 몰렸던 때 고르기 — '○○군은 언제 많이 왔어?', '올해 ○○에 사람 몰린 주는?' ('보통·원래 언제'는 describe_region).
     단위: [기간 안의 주 · 평소 대비 판정]
     - 그 지역이 평소보다 크게 늘어난·줄어든 주와 같은 시기에 있었던 일을 돌려준다(연휴 주 뺌, 판정은 2023년 5월 말쯤부터)."""
     wb = _week_bounds(period)
@@ -2081,7 +2082,7 @@ def analyze_period(sido: Annotated[str, Field(description="시도 이름(list_re
                    kind: Annotated[Literal["외지인", "외국인", "현지인"],
                                    Field(description="사람 수의 구분. 기본 '외지인'. '외국인'은 로밍 단기 방문자, '현지인'은 상주자라 방문 지표가 아님")]
                    = "외지인") -> dict:
-    """한 지역의 지난 한 기간(하루·한 주·한 달·명절·연휴·계절·경기·공연 날)이 어땠는지: 외지인·외국인 수(명, 날짜별 하루하루 포함)와 평소보다 많았는지, 그 변화가 큰 건지 판정 — '지난주 어땠어?', '지난 주말 몇 명 왔어?', '+4%면 큰 거야?'.
+    """한 지역의 지난 한 기간(하루·한 주·한 달·명절·연휴·계절·경기·공연 날)이 어땠는지: 외지인·외국인 수(명, 날짜별 하루하루 포함)와 평소보다 많았는지, 그 변화가 큰 건지 판정 — '지난주 어땠어?', '지난 주말 몇 명 왔어?', '+4%면 큰 거야?'. 연도가 없으면 되묻지 말고 가장 최근 그 때로 부르고 밝힘.
     단위: [한 주는 이동 건수(건)·평소 대비 판정 / 날짜는 방문자(명)·평소 같은 요일 대비]
     - 한 주(주차)면 그 주 판정: 평소(직전 8주, 연휴 주 뺌) 대비, 비교 지역 몫·공휴일 반응을 빼고 판정하고 그 주 날씨·일정·지난 기록도 준다.
     - 날짜·날짜 범위·달·명절·계절이면 날마다 방문자 수(관광공사 데이터랩, 최근 약 한 달은 이 서비스 추정 범위)와 평소 같은 요일 대비. 한 번에 한 달씩.
@@ -2102,7 +2103,7 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
                             festival_name: Annotated[str, Field(description="축제 이름(일부만 써도 됨). 비우면 period에 든 축제")] = "",
                             period: Annotated[str, Field(description="회차를 고를 때(날짜·달·연도, 예: '2025-10', '2025'). "
                                                                      "비우면 가장 최근에 열린 회차")] = "") -> dict:
-    """축제(이름 또는 축제 날짜로, 지난·진행 중 회차) 때 사람이 많이 왔는지, 몇 명 왔는지 — "○○축제 때 사람 많았어?", "축제 효과 있었어?".
+    """축제(이름 또는 축제 날짜로, 지난·진행 중 회차) 때 사람이 많이 왔는지, 몇 명 왔는지 — "○○축제 때 사람 많았어?", "○○축제 때 하루 몇 명 왔어?", "축제 효과 있었어?". 웹 검색 전에 먼저 부를 것. 연도를 말하지 않으면 되묻지 말고 period를 비워 부름(가장 최근 회차) — 답에서 몇 년 회차인지 밝힘.
     평소·작년 회차와 견주고 날짜별 외지인 수까지.
     단위: [축제 날마다 방문자(명) + 회차마다 주된 주 이동 건수(건) 평소 대비]
     - 날짜별 외지인은 한국관광공사 데이터랩(최근 약 한 달은 이 서비스 추정 범위), 회차별은 축제 주된 주의 평소 대비 증감률과 100km 밖 비교 지역 몫 뺀 값.
@@ -2358,10 +2359,10 @@ def get_events(sido: Sido, sigungu: Sigungu, period: Period) -> dict:
 
 @mcp.tool(annotations=READ_ONLY)
 def get_bloom_foliage(year: int, kind: str) -> dict:
-    """그해 전국 벚꽃(개화·만발)이나 단풍(첫 단풍·절정) 관측일(기상청 계절관측)을 돌려주고, 유입 효과가 확인된 명소는 그 주 외부 유입 판정과 지난 기록도 함께 준다 — '올해 진해 벚꽃 만발 언제였어? 그때 사람 많았어?', '내장산 단풍 절정 때 붐볐어?'.
+    """그해 전국 벚꽃(개화·만발)이나 단풍(첫 단풍·절정) 관측일(기상청 계절관측)을 돌려주고, 유입 효과가 확인된 명소는 그 주 외부 유입 판정과 지난 기록도 함께 준다 — '올해 진해 벚꽃 만발 언제였어? 그때 사람 많았어?', '내장산 단풍 절정 때 붐볐어?'. 연도가 없으면 올해(관측이 끝났으면)·아니면 가장 최근 해로 부르고 밝힘.
     단위: [그해 · 벚꽃·단풍 관측일(날짜)]
     - kind는 '벚꽃' 또는 '단풍'. 관측이 끝난 날짜만 있다(예보 없음). 없는 해는 기상청 날씨누리 '봄꽃·단풍'을 안내한다.
-    - 그 달 그 지역 일정 전체는 get_events."""
+    - 그때 날짜별로 몇 명 왔는지(만발 며칠 사이 외지인)는 analyze_period에 그 날짜 범위로. 그 달 그 지역 일정 전체는 get_events."""
     r = regioncal.bloom_foliage(db, year, kind)
     return _answer(r, "calendar", "기상청 기상자료개방포털 계절관측 / " + SOURCE.removeprefix("출처: "), calc=True)
 
