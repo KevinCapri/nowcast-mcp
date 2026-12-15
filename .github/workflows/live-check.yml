@@ -26,6 +26,10 @@ jobs:
       - name: 비교
         if: ${{ github.event.inputs.save != 'true' }}
         run: python tests/live_check.py
+      - name: 큰 입력 길이 재기(알림만, 운영 12-15)
+        if: ${{ always() && github.event.inputs.save != 'true' }}
+        continue-on-error: true
+        run: python tests/length_check.py
       - name: 기준값 만들기
         if: ${{ github.event.inputs.save == 'true' }}
         run: |

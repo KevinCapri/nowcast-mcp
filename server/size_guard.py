@@ -130,8 +130,9 @@ def advice(name, kwargs, length):
     return out
 
 
-def guard(name, fn, log=print):
-    """도구 함수를 감싸 길이를 재고, 넘으면 안내로 바꾼다. 결과 안의 어떤 칸도 바꾸지 않는다."""
+def guard(name, fn, log=print, on_over=None):
+    """도구 함수를 감싸 길이를 재고, 넘으면 안내로 바꾼다. 결과 안의 어떤 칸도 바꾸지 않는다.
+    on_over: 넘었을 때 부를 함수(운영 12-15: 이용 기록 '못 한 이유'에 '결과가 너무 김'을 남기려고 — 그 전엔 기록에 안 남았다)."""
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         result = fn(*args, **kwargs)
@@ -142,18 +143,22 @@ def guard(name, fn, log=print):
             return result
         if n <= LIMIT:
             return result
-        if name not in PERIOD and name not in COUNT:
-            log(f"[size_guard] {name} 결과 {n:,}자 — 한도 넘음(줄일 인자 없음) {kwargs}")
+        log(f"[size_guard] {name} 결과 {n:,}자 — 한도 넘음 {kwargs}")
+        if on_over:
+            try:
+                on_over()
+            except Exception:  # noqa: BLE001 — 기록 실패로 답을 막지 않음
+                pass
         return advice(name, kwargs, n)
     return wrapper
 
 
-def install(tool_manager, log=print):
+def install(tool_manager, log=print, on_over=None):
     """등록된 도구마다 guard를 씌운다. 비동기 도구는 건너뛴다(지금은 없음)."""
     done = []
     for name, t in tool_manager._tools.items():
         if getattr(t, "is_async", False):
             continue
-        t.fn = guard(name, t.fn, log)
+        t.fn = guard(name, t.fn, log, on_over)
         done.append(name)
     return done
