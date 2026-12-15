@@ -36,6 +36,8 @@ jobs:
         run: python tests/test_size_guard.py
       - name: 오류 결과 판정 시험(운영 12-15)
         run: python tests/test_error_result.py
+      - name: 결과 틀 규칙 붙음 검사(규칙마다 칸 이름·표지가 대표 결과에 나오는지)
+        run: python tests/test_rule_keys.py
       - name: 범위 밖 입력 안내 시험
         run: python tests/test_input_guard.py
       - name: 최신 주차 캐시 시험
