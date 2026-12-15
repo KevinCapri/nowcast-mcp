@@ -1071,10 +1071,24 @@ def compare_past_years(sido: Sido, sigungu: Sigungu, period: Period,
     bad = [r for r in rows if "error" in r]
     if len(bad) == len(rows):
         return bad[0]
-    return {"지역": f"{sido} {sigungu}", "기간": p["이름"],
-            "주별": [r for r in rows if "error" not in r],
-            "읽는 법": "기간이 여러 주라 주마다 해마다 견줬다. 주마다 '요약'을 함께 보고 말할 것.",
-            "출처": SOURCE}
+    # 0.8.1: 여러 주(달 등)는 주마다 결과를 통째로 붙이면 2만 자를 넘어 길이 지킴이에 막혔다(12-15 AI 평가 — 경주 '2025-10'
+    # 26~36천 자). 주마다 해마다 판정·증감률만 남기고, 답 규칙·주의는 한 번만 붙인다(숫자는 그대로).
+    ckeep = ("주차", "견준 방식", "판정", "평소 유입 대비 증감률(%)", "보정한 증감률(%)", "없음", "원자료 확인 필요 구간", "개점 뒤 안내")
+    weekly, notes = [], []
+    for r in rows:
+        if "error" in r:
+            continue
+        weekly.append({"요약": r.get("요약", ""),
+                       "견준 주": [{k: x[k] for k in ckeep if k in x} for x in r.get("견준 주", [])]})
+        for n in r.get("주의", []):
+            if n not in notes:
+                notes.append(n)
+    out = {"지역": f"{sido} {sigungu}", "기간": p["이름"], "주별": weekly,
+           "읽는 법": "기간이 여러 주라 주마다 해마다 견줬다. 주마다 '요약'을 함께 보고 말할 것. "
+                    "한 주의 자세한 내용(그 주에 있었던 일·하루 평균 건수 등)은 그 주차로 다시 부르면 나온다.",
+           "견주는 법": "해마다 그 해의 평소(직전 8주) 대비 변화와 판정끼리 견준다.",
+           "주의": notes, "출처": SOURCE}
+    return _answer(out, "judge", SOURCE, calc=True)
 
 
 def _compare_same_week(sido, sigungu, wo, years_back):
