@@ -31,7 +31,7 @@ for tag in ("[한 주는 이동 건수(건)·평소 대비 판정 / 날짜는 �
             "[달 · 생활인구 참고 추정(명) · 주민등록인구·등록외국인 공표 값]", "[그해 · 벚꽃·단풍 관측일(날짜)]"):
     assert src.count("    단위: " + tag + "\n") == 1, tag
 # ④ '–' 규칙(결과 속), ⑤ 안내 문장
-assert "범위·기간은 '~' 대신 '–'로 쓸 것(예: 7월 25일–8월 10일)" in src
+assert "범위·기간은 '~' 대신 '–'로 쓸 것" in src   # 0.8.x 결과 틀: 공통 줄로 줄임(뜻 그대로)
 assert "'지난주'·'최근'·'지난 주말'처럼 물었으면 가장 최근 일주일" in src
 assert "check_festival_visitors로 그 회차의 날짜별 방문자를 보여 줄 것" in (ROOT / "festival.py").read_text(encoding="utf-8")
 

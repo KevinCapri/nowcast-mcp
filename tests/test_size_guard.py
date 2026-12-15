@@ -52,10 +52,14 @@ check("top" in r.get("error", "") and "기간은 그대로" in r["error"] and r.
 n = int(r["권장"].split()[1])
 check(1 <= n < 20, f"top 권장 값 이상: {n}")
 
-# ⑤ compare_same_week: years_back
+# ⑤ compare_past_years: 한 주면 years_back, 여러 주(달·날짜 범위)면 기간(주 수)으로(0.8.x 설계 8장)
 f = G.guard("compare_past_years", lambda **k: big(2000), log)
 r = f(sido="x", sigungu="y", period="2026.01.3주차", years_back=3)
-check(r.get("줄일 것") == "years_back", f"compare_past_years 안내 이상: {r}")
+check(r.get("줄일 것") == "years_back", f"compare_past_years 한 주 안내 이상: {r}")
+r = f(sido="x", sigungu="y", period="2025-10", years_back=3)
+check(r.get("줄일 것") == "기간(period)" and "5주" in r["error"] and r.get("권장", "").endswith("주 이하"), f"compare_past_years 달 안내 이상: {r}")
+r = f(sido="x", sigungu="y", period="2025-10-06~2025-11-16", years_back=3)
+check("6주" in r["error"], f"compare_past_years 날짜 범위 안내 이상: {r}")
 
 # ⑥ 줄일 인자 없는 도구: 안내만 + 서버 기록
 logs.clear()
@@ -83,6 +87,31 @@ f2(start="2026.01.1주차", end="2026.02.1주차")
 check(hits == [1], f"on_over 호출 이상: {hits}")
 f3 = G.guard("get_trend", lambda **k: big(2000), log, on_over=lambda: 1 / 0)
 check("error" in f3(start="2019.01.1주차", end="2026.11.1주차"), "on_over가 실패하면 안내가 막힘")
+
+# ⑩ 0.8.x 들여쓰기 없이 보내기: install은 글 하나(들여쓰기·줄바꿈 없음)로, 칸 순서·값 그대로, 목록도 글 하나
+import json  # noqa: E402
+
+
+class _T:
+    def __init__(self, fn):
+        self.fn, self.is_async = fn, False
+
+
+class _TM:
+    def __init__(self, tools):
+        self._tools = tools
+
+
+tm = _TM({"analyze_period": _T(lambda **k: src), "list_regions": _T(lambda **k: [{"시도": "서울특별시"}, {"단위 안내": "x"}]),
+          "get_trend": _T(lambda **k: big(2000))})
+G.install(tm, log)
+t = tm._tools["analyze_period"].fn(sido="a", sigungu="b", period="c")
+check(isinstance(t, str) and "\n" not in t and json.loads(t) == src and list(json.loads(t)) == list(src), f"들여쓰기 없는 글 아님: {t!r}")
+check(len(t) < len(json.dumps(src, ensure_ascii=False, indent=2)), "들여쓰기 없는 글이 더 길다")
+t = tm._tools["list_regions"].fn(keyword="구")
+check(isinstance(t, str) and json.loads(t)[1] == {"단위 안내": "x"}, f"목록이 글 하나로 안 나감: {t!r}")
+t = tm._tools["get_trend"].fn(start="2019.01.1주차", end="2026.11.1주차")
+check(isinstance(t, str) and t.startswith('{"error":'), f"길이 안내가 글 하나로 안 나감(감시가 첫 칸 error를 봄): {t[:60]!r}")
 
 if fails:
     print("실패:")

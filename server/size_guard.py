@@ -5,6 +5,10 @@
 결과 글자 수보다 약 12% 김)가 LIMIT을 넘으면 결과 대신 '무엇을 얼마로 줄여 다시 물을지' 안내를 돌려준다.
 짧은 결과는 그대로 나간다(결과 칸 이름·모양도 그대로).
 
+0.8.2 결과 틀(모의 결과 읽기 시험에서 틀린 답이 15 → 11 → 8로 줄어 정함): 결과를 들여쓰기 없는 JSON 글 하나로 보낸다(to_text).
+Tool 함수는 dict 그대로 두고 여기 바깥 한 겹에서만 바꾼다(안쪽 호출 — check_festival_visitors가 get_datalab_daily를
+부르는 것처럼 — 은 dict를 그대로 받음). 길이도 보내는 모양(들여쓰기 없음) 그대로 잰다.
+
 줄일 것: 기간이 있는 도구는 기간, rank_regions·find_peak_periods는 top(기간은 그대로 — 전체 기간 순위가 핵심),
 compare_past_years는 years_back, 둘 다 없는 도구는 '결과가 너무 길다'만(서버 기록에 남김).
 """
@@ -36,9 +40,21 @@ COUNT = {
 }
 
 
+COMPACT = True   # 0.8.x: 들여쓰기 없이 보냄. False면 SDK 기본(indent=2, 목록은 항목마다 글 하나)
+
+
+def to_text(result):
+    """보낼 글: SDK와 같은 변환(pydantic_core.to_json, 날짜 등은 str)에서 들여쓰기만 뺀 JSON 글 하나(목록도 하나로)."""
+    if isinstance(result, str):
+        return result
+    return pydantic_core.to_json(result, fallback=str).decode()
+
+
 def wire_length(result):
-    """SDK가 결과를 글로 바꾸는 방식(pydantic_core.to_json, indent=2)대로 바꾼 뒤, JSON-RPC 안에 들어갈 때
-    따옴표·줄바꿈이 바뀌는 만큼까지 센 길이. 목록은 항목마다 따로 바뀌므로 더한다."""
+    """보내는 모양대로 글로 바꾼 뒤, JSON-RPC 안에 들어갈 때 따옴표·줄바꿈이 바뀌는 만큼까지 센 길이.
+    COMPACT면 글 하나(to_text), 아니면 SDK 기본(indent=2, 목록은 항목마다 따로 바뀌므로 더함)."""
+    if COMPACT:
+        return len(json.dumps(to_text(result), ensure_ascii=False))
     items = result if isinstance(result, (list, tuple)) else [result]
     n = 0
     for it in items:
@@ -115,6 +131,22 @@ def advice(name, kwargs, length):
             out["error"] += "기간을 지금의 절반 이하로 줄여 나눠서 다시 물을 것."
             out["줄일 것"] = f"기간({a}–{b})"
         return out
+    if name == "compare_past_years":   # 0.8.x 결과 틀(설계 8장): 길이는 주 수가 정함 — 'years_back을 줄여'는 실제 원인을 못 가리킴
+        x, _, y = str(kwargs.get("period") or "").replace("–", "~").partition("~")
+        d0, d1 = _any(x), _any(y or x)
+        if d0 and d1 and d1 >= d0:
+            if not y and re.match(r"\s*\d{4}\D\d{1,2}\s*$", x):      # 달 하나('2025-10')는 그 달 끝까지
+                d1 = (d0.replace(day=28) + dt.timedelta(days=4)).replace(day=1) - dt.timedelta(days=1)
+            weeks = max(1, math.ceil(((d1 - d0).days + 1) / 7))
+        else:
+            weeks = 1
+        if weeks > 1:                     # 한 주(주차·명절·하루)면 아래 years_back 안내 그대로
+            n = max(1, math.floor(weeks * ratio))
+            out["error"] += (f"기간이 약 {weeks}주라 길다. 한 주나 명절로 묻거나, 기간을 {n}주 이하로 나눠서 다시 물을 것"
+                             "(years_back을 줄여도 주마다 길이는 그대로다).")
+            out["줄일 것"] = "기간(period)"
+            out["권장"] = f"{n}주 이하"
+            return out
     if name in COUNT:
         p = COUNT[name]
         cur = kwargs.get(p)
@@ -153,12 +185,21 @@ def guard(name, fn, log=print, on_over=None):
     return wrapper
 
 
+def compact(fn):
+    """바깥 한 겹: 결과(또는 길이 안내)를 들여쓰기 없는 JSON 글로(COMPACT일 때만)."""
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        result = fn(*args, **kwargs)
+        return to_text(result) if COMPACT else result
+    return wrapper
+
+
 def install(tool_manager, log=print, on_over=None):
-    """등록된 도구마다 guard를 씌운다. 비동기 도구는 건너뛴다(지금은 없음)."""
+    """등록된 도구마다 guard를 씌운다(그 바깥에 들여쓰기 없이 보내기). 비동기 도구는 건너뛴다(지금은 없음)."""
     done = []
     for name, t in tool_manager._tools.items():
         if getattr(t, "is_async", False):
             continue
-        t.fn = guard(name, t.fn, log, on_over)
+        t.fn = compact(guard(name, t.fn, log, on_over))
         done.append(name)
     return done
