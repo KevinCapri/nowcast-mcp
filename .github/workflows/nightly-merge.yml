@@ -8,6 +8,7 @@ name: 밤 배포 (자동 Merge)
 on:
   schedule:
     - cron: "30 10 * * *"   # 19:30 KST
+    - cron: "0 11 * * *"    # 20:00 KST — 19:30 예약을 GitHub가 건너뛸 때 대비(12-16 실제로 건너뜀). 둘 다 돌면 먼저 돈 쪽이 Merge, 나머지는 표시 붙은 PR이 없어 그냥 끝남
   workflow_dispatch:
 
 permissions:
