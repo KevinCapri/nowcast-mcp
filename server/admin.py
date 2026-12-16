@@ -314,9 +314,9 @@ async def admin(request: Request):
             r.delete_cookie(COOKIE, path="/admin")
         return r
     try:
-        days = int(request.query_params.get("days", "30"))
+        days = int(request.query_params.get("days", "7"))
     except ValueError:
-        days = 30
+        days = 7
     days = max(1, min(days, 365))
     r = HTMLResponse(_page(days), headers=nohead)
     _cookie(r, str(int(time.time()) + KEEP_SEC))       # 열 때마다 30일 연장
