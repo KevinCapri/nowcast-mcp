@@ -2442,7 +2442,7 @@ if UPDATE_CODE:
 # 결과 칸은 바꾸지 않는다.
 try:
     import size_guard
-    size_guard.install(mcp._tool_manager)
+    size_guard.install(mcp._tool_manager, on_over=lambda: timing.mark("cant", "결과가 너무 김"))
 except Exception as _e:  # noqa: BLE001 — 실패해도 서비스는 그대로 돎
     print("[size_guard] 설치 실패", repr(_e), flush=True)
 

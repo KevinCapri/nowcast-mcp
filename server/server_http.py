@@ -8,6 +8,7 @@ REQUEST_LOG=1(기본)이면 요청·응답 요약을 로그에 남긴다(연결 
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -24,6 +25,54 @@ import guard
 import mart
 import timing
 import web
+
+# 운영 12-15: 도구 결과는 JSON-RPC 안의 문자열이라 따옴표가 \\"로 바뀐다. 그래서 응답 앞쪽에서 '"error"'만 찾던
+# 예전 판정은 {"error": …} 결과(길이 초과·지역 못 찾음 등)를 성공으로 셌다. 결과 글 첫 칸이 error인지 본다.
+_ESC = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+_ERR_TEXT = re.compile(r'^\s*\{\s*"error"\s*:\s*"((?:[^"\\]|\\.){0,240})')
+
+
+def _first_text(body, limit=600):
+    """응답에서 첫 'text' 문자열 값을 앞에서부터 limit자까지 풀어 돌려준다(뒤가 잘린 응답이어도 됨)."""
+    s = (body or b"").decode("utf-8", "ignore")
+    m = re.search(r'"text"\s*:\s*"', s)
+    if not m:
+        return ""
+    q = m.end() - 1
+    out, i = [], q + 1
+    while i < len(s) and len(out) < limit:
+        c = s[i]
+        if c == '"':
+            break
+        if c == "\\" and i + 1 < len(s):
+            e = s[i + 1]
+            if e == "u" and i + 5 < len(s):
+                try:
+                    out.append(chr(int(s[i + 2:i + 6], 16)))
+                except ValueError:
+                    pass
+                i += 6
+                continue
+            out.append(_ESC.get(e, e))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def error_reason(body):
+    """응답에서 도구 결과가 오류(첫 칸이 error)면 '오류 결과: …'(앞 30자 남짓), 아니면 ''."""
+    m = _ERR_TEXT.search(_first_text(body))
+    if not m:
+        return ""
+    try:
+        msg = json.loads('"' + m.group(1) + '"')
+    except Exception:  # noqa: BLE001
+        msg = m.group(1)
+    msg = re.sub(r"\s+", " ", msg).strip()
+    return ("오류 결과: " + msg)[:40]
+
 
 PORT = int(os.environ.get("PORT", 8000))
 REQUEST_LOG = os.environ.get("REQUEST_LOG", "1") == "1"
@@ -215,8 +264,11 @@ class RequestLog:
         try:
             await self.app(scope, replay, capture)
         finally:
-            ok = status[0] == 200 and b'"isError":true' not in resp[0] and b'"error"' not in resp[0][:200]
+            err = error_reason(resp[0]) if calls else ""
+            ok = status[0] == 200 and b'"isError":true' not in resp[0] and b'"error"' not in resp[0][:200] and not err
             rec = timing.end() if calls else None
+            if err and rec is not None and not rec.get("cant"):
+                rec["cant"] = err
             cl = guard.client_name(hd.get("user-agent", ""))
             guard.record(calls, ok, (time.time() - t0) * 1000, cl, rec,
                          session=session, meta=guard.meta_keys(body), ua=guard.ua_part(hd.get("user-agent", ""), cl))

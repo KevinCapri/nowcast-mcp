@@ -74,6 +74,16 @@ src = {"값의 성격": "x", "판정": "조금 많음", "배수(이용자가 물
 f = G.guard("analyze_period", lambda **k: src, log)
 check(list(f(sido="a", sigungu="b", period="c").keys()) == list(src.keys()), "결과 칸이 바뀜")
 
+# ⑨ 운영 12-15: 넘었을 때만 on_over를 부름(이용 기록에 '결과가 너무 김'을 남기는 훅)
+hits = []
+f = G.guard("get_trend", lambda **k: big(2000), log, on_over=lambda: hits.append(1))
+f(start="2019.01.1주차", end="2026.11.1주차")
+f2 = G.guard("get_trend", lambda **k: small, log, on_over=lambda: hits.append(2))
+f2(start="2026.01.1주차", end="2026.02.1주차")
+check(hits == [1], f"on_over 호출 이상: {hits}")
+f3 = G.guard("get_trend", lambda **k: big(2000), log, on_over=lambda: 1 / 0)
+check("error" in f3(start="2019.01.1주차", end="2026.11.1주차"), "on_over가 실패하면 안내가 막힘")
+
 if fails:
     print("실패:")
     for m in fails:

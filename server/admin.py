@@ -12,6 +12,7 @@ import hmac
 import html
 import json
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from urllib.parse import parse_qs
@@ -183,8 +184,10 @@ def _page(days):
     def rec_table(rs, n):
         out = ['<table class="list"><tr><th>세션</th><th>시각</th><th>어디서</th><th>도구</th><th>입력</th><th>결과</th><th>걸린 시간</th><th>못 한 이유</th></tr>']
         for at, tool, args, ok, ms, client, sess, cant, ua in rs[-n:][::-1]:
-            where = f"{client}({ua})" if (client and ua) else (client or '–')   # 운영(12-13): '기타'는 UA 앞부분을 함께
-            out.append(f"<tr><td>{_e(sess[:4] or '–')}</td><td>{_e(at[5:16].replace('T', ' '))}</td><td>{_e(where)}</td>"
+            # 운영(12-13): '기타'는 UA 앞부분을 함께 — 12-16: 첫 낱말만(20자), 전체는 title로(긴 UA가 표를 옆으로 밀어서)
+            short = re.split(r"[/ ]", ua, maxsplit=1)[0][:20] if ua else ""
+            where = f"{client}({short})" if (client and short) else (client or '–')
+            out.append(f"<tr><td>{_e(sess[:4] or '–')}</td><td>{_e(at[5:16].replace('T', ' '))}</td><td title='{_e(ua)}'>{_e(where)}</td>"
                        f"<td>{_e(TOOL_KO.get(tool, tool))}</td><td class='a'>{_e(_args(args)[:120])}</td>"
                        f"<td>{'성공' if ok else '<b class=bad>실패</b>'}</td><td>{ms:,}ms</td><td class='a'>{_e(cant or '–')}</td></tr>")
         out.append("</table>" if rs else '</table><p class="none">기록 없음</p>')
@@ -314,9 +317,9 @@ async def admin(request: Request):
             r.delete_cookie(COOKIE, path="/admin")
         return r
     try:
-        days = int(request.query_params.get("days", "30"))
+        days = int(request.query_params.get("days", "7"))
     except ValueError:
-        days = 30
+        days = 7
     days = max(1, min(days, 365))
     r = HTMLResponse(_page(days), headers=nohead)
     _cookie(r, str(int(time.time()) + KEEP_SEC))       # 열 때마다 30일 연장

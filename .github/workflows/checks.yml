@@ -34,6 +34,8 @@ jobs:
         run: python tests/test_datalab_codes.py
       - name: 응답 길이 제한 장치 시험
         run: python tests/test_size_guard.py
+      - name: 오류 결과 판정 시험(운영 12-15)
+        run: python tests/test_error_result.py
       - name: 범위 밖 입력 안내 시험
         run: python tests/test_input_guard.py
       - name: 최신 주차 캐시 시험
