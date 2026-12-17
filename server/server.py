@@ -6,6 +6,7 @@ import datetime as dt
 import json
 import math
 import os
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -28,6 +29,7 @@ import daily
 import movement
 import designation
 import mart
+import kst
 from pydantic import Field
 from mcp.types import ToolAnnotations
 
@@ -91,8 +93,8 @@ live = _ThreadDB(DB)                  # 날씨·자료 현황처럼 만들기 �
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.8.1"
-TOOLS_CHANGED = "2026-12-12"
+VERSION = "0.8.2"
+TOOLS_CHANGED = "2026-12-17"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
          "get_metadata", "get_data_status", "list_regions", "report_issue", "compare_regions", "describe_region"]
@@ -144,17 +146,20 @@ CALC = "계산: " + SERVICE_FULL
 COUNT_RULE = "건 결과를 '명'으로 바꿔 말하지 말 것. 사람 수가 궁금하면 날짜별 방문자(analyze_period에 날짜로: 관광공사 값, 최근 날은 이 서비스 추정)를 보여 줄 것."
 NATIONAL_RULE = "연령·성별·입지유형 결과는 '전국 기준'이라고 함께 말할 것(시군구·시도마다의 연령·성별은 없다)."
 
+# 0.8.2: 관광공사 값을 '추정치'로 부르면 이 서비스의 추정 범위와 섞임(11-30 PlayMCP)
+TOURISM_NAME_RULE = "관광공사 값은 '관광공사 값'으로, 이 서비스의 추정은 최근 날 '추정 범위' 칸만 '추정'이라고 부를 것."
 NATURE = {
     "nowcast": "이동 건수는 국가데이터처가 공표한 실험적 통계(SK텔레콤 통신자료 기반 추정)다. "
                "이 서비스가 계산한 값이 아니므로 '비공식 추정'이라고 부르지 말 것.",
     "judge": "이동 건수와 평소 값은 국가데이터처 공표 통계, 판정·비교 지역 몫 보정·평소 등락과 그 배수는 이 서비스의 비공식 계산이다. 둘을 구분해 말할 것.",
     "lifepop": "주민등록인구·등록외국인·공표된 생활인구는 공식 공표 값, 추정 생활인구와 체류인구는 이 서비스의 비공식 참고 추정치다.",
     "festival": "예측 값은 이 서비스의 비공식 참고 예측이다. 지난 회차 값의 바탕인 이동 건수는 국가데이터처 공표 통계다.",
-    "datalab": "'방문자(관광공사)' 칸은 한국관광공사가 통신자료로 추정해 공개한 값(하루 단위 사람 수)이고, '추정 범위(이 서비스)' 칸과 "
-               "'평소 같은 요일보다'·'날마다 들쭉날쭉한 정도'는 이 서비스의 비공식 계산이다. 날씨는 기상청 관측값이다. 셋을 구분해 말할 것.",
+    "datalab": "'방문자(관광공사)' 칸은 한국관광공사가 통신자료를 바탕으로 공개한 값(하루 단위 사람 수)이고, '추정 범위(이 서비스)' 칸과 "
+               "'평소 같은 요일보다'·'날마다 들쭉날쭉한 정도'는 이 서비스의 비공식 계산이다. 날씨는 기상청 관측값이다. 셋을 구분해 말할 것. "
+               + TOURISM_NAME_RULE,
     "rank": "이동 건수는 국가데이터처 공표 통계, 판정과 순위는 이 서비스의 비공식 계산이다.",
-    "festival_check": "'날짜별 외지인'의 '방문자(관광공사)'는 한국관광공사가 통신자료로 추정해 공개한 사람 수이고, '회차별 이동'의 이동 건수는 "
-                      "국가데이터처 공표 통계, 평소 대비·보정·추정 범위는 이 서비스의 비공식 계산이다. 둘을 구분해 말할 것.",
+    "festival_check": "'날짜별 외지인'의 '방문자(관광공사)'는 한국관광공사가 통신자료를 바탕으로 공개한 사람 수이고, '회차별 이동'의 이동 건수는 "
+                      "국가데이터처 공표 통계, 평소 대비·보정·추정 범위는 이 서비스의 비공식 계산이다. 둘을 구분해 말할 것. " + TOURISM_NAME_RULE,
     "calendar": "일정은 각 기관 자료(천문연구원·문체부·KBO·기상청·KOPIS·정부 발표)이고, 이동 건수는 국가데이터처 공표 통계, "
                 "그 주 판정·야구 몫 추정·지난 기록은 이 서비스의 비공식 계산이다. 셋을 구분해 말할 것.",
 }
@@ -178,100 +183,147 @@ COUNT_KINDS = {"judge", "rank"}   # get_movement는 시군구·시도일 때만 
 CALC_BASIS_RULE = ("이용자가 계산 방법·근거를 깊게 물으면(왜 8주인지, 범위를 어떻게 정했는지 등) 결과와 get_metadata에 있는 내용까지만 "
                    "답하고, 없는 내용은 짐작해 채우지 말 것. 그때 한 번만 \"지금은 시범 운영 중이라 계산 근거 전체는 아직 공개 전이에요. "
                    "정식 운영 때 정리해서 공개할 예정이에요.\"라고 전할 것(계산 근거를 묻지 않은 답에는 붙이지 말 것).")
-RULES = {
-    "judge": [COUNT_RULE, "'신뢰구간'·'유의하다'는 말은 쓰지 말 것(0.7.2: Tool 설명에서 옮김).",
-              "첫 문장부터 판정 말(평소 대비 몇 %, '평소 수준'·'조금 많음' 같은 단계)로 시작할 것. '사람이 더 왔다·덜 왔다'처럼 "
-              "사람 수로 바꾸거나 단정하는 말로 시작하지 말 것.",
-              "판정은 결과의 '판정 말하는 법' 문장대로 말할 것: % 먼저, '배수'(평소 등락의 몇 배)는 숫자 대신 판정 단계별 말로 "
-              "('3.5배'는 '3.5배로 늘었다'로 잘못 읽힌다). 이용자가 배수를 직접 물을 때만 결과 값을 소수 한 자리 그대로 말할 것"
-              "(1.9를 '약 2배'로 반올림하면 판정 기준과 어긋나 보인다).",
-              "'그 주 프로야구 홈경기'가 있으면 경기 수와 '프로야구 홈경기 몫 추정'을 함께 말할 것. 벚꽃·단풍 '지난 기록'이 있으면 견줘 말할 것.",
-              "이용자가 판정 이유를 물으면 '판정 기준'을 밝힐 것(예: -2.0배는 2배를 '넘지' 않아 '조금 적음').",
-              DATE_RULE,
-              "'그 주 축제'가 있으면 그 주에 든 행사 일수·주말 일수를 함께 말할 것(행사가 이틀뿐인 주는 상승이 작게 나온다).",
-              "'그 주 날씨'와 일정은 판단 재료로 제시할 것. " + daily.WEATHER_RULE,
-              daily.DAILY_WX_RULE,
-              OUTSIDER_RULE,
-              "연휴 주면 '연휴 주였다'는 사실과 지난 설·추석 때의 반응을 근거로 연휴 영향의 가능성을 말하되, 증가·감소의 원인을 연휴로 확정하지 말 것. "
-              "'이 지역 지난 설·추석 주'와 견줘 예년보다 컸는지 작았는지를 말할 것.",
-              "해마다 원값을 직접 견주지 말고 평소 대비끼리 견줄 것.",
-              "여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). 해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.",
-              "'주의'에 원자료 확인 필요 구간이 있으면 그것을 가장 먼저 말할 것.",
-              # 0.7.1 C(11-30 TEST: PlayMCP가 11/9–15를 '지난주'라고 부름)
-              "이용자가 '지난주'·'최근'을 물었는데 결과의 주가 그보다 앞이면 '지난주'라고 부르지 말고 '자료가 있는 가장 최근 주(날짜)'라고 말할 것.",
-              "'지역 성격'에 추세 해석 주의가 있으면 몇 달 추세를 단정하지 말 것.",
-              "이용자가 '왜'를 물어도 첫 문장은 '이 자료로는 원인을 확정할 수 없다'로 시작할 것. '가장 유력한 원인'처럼 원인에 순위를 매기지 말고, 같은 시기 일은 '같은 시기에 ○○가 있었다'로 말하고, 영향이 있었을 '가능성'은 근거(지난 해 같은 시기의 반응·판정 크기·겹친 일정)와 한계를 함께 밝히면 말해도 된다. '~때문에 늘었다'처럼 확정하는 말만 하지 말 것."],
-    "festival": [YEAR_RULE, "예측은 100km 밖 비교 지역 몫을 뺀 상승률이다. '평소보다 몇 %'·'평소의 몇 배'로 바꿔 말하지 말고, 평소 대비는 '참고: 지난 회차 평소 대비 평균'을 따로 인용할 것. '예측: 하지 않음'이면 그 이유를 그대로 전하고 숫자를 지어내지 말 것. 범위는 '신뢰구간·오차범위'라고 부르지 말 것(0.7.2: Tool 설명에서 옮김).", "방문객 수(명)를 예측하거나 지어내지 말 것(이 결과와 따로라도). 주최 측 과거 발표는 출처와 함께 사실로만 말하고, "
-                 "건수를 명으로 바꾸거나 둘의 관계로 방문객을 보정하자고 제안하지 말 것.",
-                 "'참고: 예상 관외 유입'은 가운데 값만 말하지 말고 범위와 함께 말할 것.","건수로 물으면 '참고: 예상 관외 유입(일평균 건수)'를 그대로 쓰고 직접 계산하지 말 것. 반드시 '하루 평균 이동 건수'라고 말하고 '명'으로 바꾸지 말 것.",
-                 "예측을 말할 때 '과거 채점에서 예측 대상 축제도 셋 중 하나는 그해 크게 늘지 않았다'를 반드시 함께 말할 것.",
-                 "'작년보다 늘었나'는 '지난 회차' 표의 상승률(100km 밖 비교 지역 몫 뺀 값·평소 대비)끼리 견줄 것. "
-                 "이동 건수 원값을 해마다 직접 견주지 말 것(통신사 가입자 수 등 바탕이 해마다 달라짐)."],
-    "rank": [COUNT_RULE,
-             "'평소보다 늘어난 곳'과 '평소보다 줄어든 곳'은 따로 보여 줄 것. 두 목록을 하나로 합치거나 다시 줄 세우지 말고, "
-             "각 목록의 순서는 결과 그대로 둘 것(작은 군의 +30%는 평범할 수 있다). '평소와 가장 크게 달랐던 곳'처럼 방향 없이 물으면 "
-             "늘어난 곳을 먼저 보여 주고, 줄어든 곳은 그 아래에 따로 짧게 보여 줄 것.",
-             "지역마다 말할 때는 줄의 '판정 풀이' 문장대로 말할 것(표로 보여 줄 때도 배수 대신 '판정 풀이'를 옮길 것). "
-             "'" + MULT + "' 칸은 이용자가 배수를 직접 물을 때만 소수 한 자리 그대로 말할 것. " + analysis.STAGE_RULE,
-             DATE_RULE,
-             "원인은 정하지 않는다. 축제·연휴 등은 판단 재료로 붙이고, 영향 가능성은 근거와 한계를 밝혀 말해도 된다.",
-             OUTSIDER_RULE,
-             # 0.7.1 A(11-30 TEST: ChatGPT가 10곳 중 5곳만 보이고 '11위부터'를 권함)
-             "결과에 나온 곳은 줄이지 말고 다 보여 줄 것. 이어서 볼 때는 그다음 순위부터."],
-    "nowcast": [COUNT_RULE, DATE_RULE,
-                "변화를 말할 때 전 주 대비만 말하지 말고 analyze_period로 평소 대비 판정을 함께 볼 것.",
-                "해마다 원값(이동 건수)을 직접 견주지 말 것(통신사 가입자 수 등 바탕이 해마다 달라짐). "
-                "해마다 비교는 각 해의 평소 대비끼리 할 것.",
-                "여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). 해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.",
-                "유입−유출(순유입)은 방문·통근 이동의 차이일 뿐 인구가 늘거나 줄었다는 뜻이 아니다.",
-                "'주의'·'지역 성격'이 있으면 함께 전할 것.",
-                "이용자가 '왜'를 물어도 첫 문장은 '이 자료로는 원인을 확정할 수 없다'로 시작할 것. '가장 유력한 원인'처럼 원인에 순위를 매기지 말고, 같은 시기 일은 '같은 시기에 ○○가 있었다'로 말하고, 영향이 있었을 '가능성'은 근거(지난 해 같은 시기의 반응·판정 크기·겹친 일정)와 한계를 함께 밝히면 말해도 된다. '~때문에 늘었다'처럼 확정하는 말만 하지 말 것.",
-                "'시 단위 주의'가 있으면 구 관외 유입을 더해 '시 밖에서 온 유입'이라고 부르지 말 것.",
-                OUTSIDER_RULE,
-                "'한 번에 보여 주는 길이'·'이어서'가 있으면 이미 받은 부분만 답하고, 그 문장대로 이어서 볼지 이용자에게 물을 것(스스로 여러 번 불러 다 펼치지 말 것).",
-                "시군구 순위는 결과에 나온 곳을 줄이지 말고 다 보여 줄 것(0.7.1). 시군구 순위('많이 오는 곳')는 '읽는 법'을 함께 전하고, 좋은 곳·인기 지역처럼 평가하는 말은 '평소 대비 몇 %'처럼 기준을 밝힐 때만 쓸 것.",
-                NATIONAL_RULE],
-    "calendar": [YEAR_RULE, daily.DAILY_WX_RULE,
-                 "그 주 일정에 프로야구 홈경기가 있으면 경기 수·관중과 '프로야구 홈경기 몫 추정'을 함께 말할 것"
-                 "(벚꽃·축제만 말하고 야구를 빼면 늘어난 이유를 한쪽으로 몰게 된다).",
-                 "벚꽃·단풍 명소에 '지난 기록'이 있으면 그해 값을 지난 기록과 견줘 말할 것(예년보다 큰지 작은지).",
-                 "벚꽃·단풍 날짜는 기상청 관측일이다. 웹 기사의 예보·예상 날짜가 있어도 관측일을 먼저 말하고, 웹 내용은 출처를 나눠 덧붙일 것.",
-                 "'그 주 유입'이 '이동 자료에 없는 주'면 유입을 추정하거나 앞뒤 주로 미루어 결론 내지 말 것.",
-                 "일정은 '같은 시기에 ○○가 있었다'로 말하고, 영향 가능성은 근거와 한계를 밝혀 말해도 되지만 원인으로 확정하지 말 것.",
-                 daily.WEATHER_RULE,
-                 DAY_RULE],
-    "datalab": [YEAR_RULE, "기간은 하루 평균을 먼저 말할 것. 여러 날을 직접 더하지 말고, 결과의 '연인원(같은 사람이 날마다 다시 세어짐)'을 쓰되 '방문객 ○명'이 아니라 "
-                "'연인원 ○명'으로 부르고 '모두 몇 명(서로 다른 사람 수)은 아니에요'를 함께 말할 것. 연인원은 관광공사 값이 있는 날만 더한 것이고, "
-                "빠진 날이 있으면 결과의 그 문장도 전할 것. 주최 측 발표와 견줄 때는 출처를 나누고 세는 방법이 달라 그대로 견주기 어렵다고 말할 것.",
-                OUTSIDER_RULE,
-                "'추정 범위(이 서비스)' 칸은 늘 범위 그대로 말하고 가운데 값 하나로 줄이지 말 것. '읽는 법'이 있으면 왜 관광공사 값과 추정이 "
-                "이어져 나오는지 그 문장으로 전할 것. 표로 보여 줄 때도 관광공사 값과 추정 범위를 다른 칸에 둘 것.",
-                "'날짜별로 나누지 않은 주'는 '결과 문장'대로 그 주 하루 평균 범위만 말할 것. 이용자가 그래도 날짜별 값을 찾으면 그때 "
-                "'이용자가 날짜별 값을 찾을 때 알려 줄 이유'를 전할 것(날짜별 숫자를 지어내지 말 것).",
-                "'평소 같은 요일보다'는 그 날 앞쪽 같은 요일과 견준 것이다. '이 지역 평소 방문 모습'은 이용자가 그 지역이 어떤 곳인지 "
-                "묻거나 평소 대비를 읽을 때만 꺼낼 것.",
-                "'한 번에 보여 주는 길이'가 있으면 받은 한 달만 답하고 그 문장대로 이어서 볼지 물을 것. '기간 요약'은 물을 때만.",
-                daily.WEATHER_RULE,
-                DAY_RULE],
-    "lifepop": ["'추정 방법'을 한 줄로 함께 말할 것.",
-                "'인구감소지역 지정' 칸은 이용자가 지정을 묻거나, 공표 값이 없는 까닭을 말할 때만 그대로 전할 것(0.7.3).",
-                # 0.7.1(11-30 TEST: '주의' 맨 끝에 두니 세 곳 모두 빠뜨림)
-                "추정치를 말할 때는 이 한 줄도 함께 말할 것: 생활인구는 주민등록 주소를 집으로 보고, 이 추정의 바탕인 이동 건수는 한 달 동안 밤(0–6시)에 가장 오래 머문 곳을 집으로 본다. "
-                "그래서 주소와 실제 사는 곳이 다른 사람(다른 지역 대학에 다니는 학생, 군 장병 등)이 많은 지역은 차이가 날 수 있다. "
-                "이 지역이 그렇다는 뜻은 아니니 지역 사정을 지어내 붙이지 말 것.",
-                "추정은 늘 범위로 말하고, 가운데 값 하나(예: '약 5.32만 명')로 줄여 말하지 말 것. 첫 문장에도 범위를 쓸 것.",
-                "표로 낼 때는 공표 값과 추정치를 다른 칸에 두고, 추정 칸에는 범위를 넣을 것(한 줄 시계열처럼 보이지 않게).",
-                "보고서·자료에 쓸 때는 '생활인구 ○만 명'이 아니라 결과의 '보고서용 표기 예'를 그대로 권할 것(범위 포함).",
-                "추정치로 보도자료를 써 달라고 하면 보도자료 형식(제목·부제·기관명·배포 일시 같은 모양)으로는 쓰지 말 것. "
-                "대신 '비공식 참고 분석'으로, 같은 분석(등록인구 대비 배수, 전월·전년 대비 증감, 가장 많은 달)은 추정치와 범위를 붙여 해 줄 것.",
-                "성별·연령별 체류인구, 체류일수, 숙박 여부, 카드 사용액은 이 서비스로 추정할 수 없다고 말하고 숫자를 만들지 말 것. "
-                "공표된 달의 이런 값은 생활인구 공표 보도자료(KOSIS 표에는 성별·연령만 있음), 카드·소비 금액은 "
-                "한국관광 데이터랩 '관광소비'를 안내할 것.",
-                "'그 달 나우캐스트 관외 유입 주 평균(건)'은 하루 평균 이동 건수(그 달 주차들의 하루 평균을 평균낸 값)다. "
-                "'주 평균 ○건'이라고 옮기지 말고 '하루 평균 ○건'이라고 말할 것.",
-                "아직 공표되지 않은 달을 답할 때는 ① 공표 전 참고 추정이라 실제 공표 값과 다를 수 있음 "
-                "② 공식 수치처럼 인용하거나 퍼뜨리지 말 것 ③ 결과의 '이 달 생활인구 공표'(공표일 또는 공표 예상)를 함께 알릴 것."],
-}
+# 0.8.x 결과 틀(②): 규칙마다 집 하나 + 붙음 조건. 옛 RULES(종류마다 목록)는 같은 줄이 여러 종류에 복사돼
+# 있었고, 결과에 그 칸이 없어도 붙었다(예: '보고서용 표기 예'). 이제 규칙은 이 표 한 곳에만 있고,
+# 붙음 조건 셋 중 하나라도 맞으면 그 결과의 '답할 때 지킬 것'에 들어간다.
+#   tools: 그 Tool이면 늘(Tool 이름) / keys: 결과 어디에든 그 말이 든 칸 이름이 있으면(안쪽 dict·list까지, 칸 이름만)
+#   marks: 값으로만 알 수 있는 표지(_marks — 여러 해·연휴 주·프로야구)
+WHY_RULE = ("이용자가 '왜'를 물어도 첫 문장은 '이 자료로는 원인을 확정할 수 없다'로 시작할 것. '가장 유력한 원인'처럼 원인에 순위를 매기지 말고, "
+            "같은 시기 일은 '같은 시기에 ○○가 있었다'로 말하고, 영향이 있었을 '가능성'은 근거(지난 해 같은 시기의 반응·판정 크기·겹친 일정)와 "
+            "한계를 함께 밝히면 말해도 된다. '~때문에 늘었다'처럼 확정하는 말만 하지 말 것.")
+COUNT_KEYS = ("건수", "관외 유입", "유입 건수", "(건)", "건)")
+OUTSIDER_KEYS = ("외지인", "방문자(관광공사", "방문자 수")
+JUDGE_KEYS = ("판정",)
+WEEK_KEYS = ("주차", "week", "기간(월–일)", "날짜", "주마다")
+DAY_KEYS = ("data", "날짜별", "dates", "일정", "날마다")
+LIFE_EST_KEYS = ("추정 생활인구", "추정 체류인구", "추정 범위(명", "넓은 범위(명")   # get_population 추정 칸(한 달·여러 달 이름이 다름)
+TREND_RULE = ("여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). "
+              "해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.")
+RULE_TABLE = [
+    # 건·명
+    dict(text=COUNT_RULE, keys=COUNT_KEYS + ("유입 대비 증감",), tools=("compare_regions", "compare_past_years")),
+    # 판정
+    dict(text="첫 문장부터 판정 말(평소 대비 몇 %, '평소 수준'·'조금 많음' 같은 단계)로 시작할 것. '사람이 더 왔다·덜 왔다'처럼 "
+              "사람 수로 바꾸거나 단정하는 말로 시작하지 말 것.", keys=("판정",)),
+    dict(text="판정은 결과의 '판정 말하는 법'·'판정 풀이' 문장대로 말할 것: % 먼저, '배수'(평소 등락의 몇 배)는 숫자 대신 판정 단계별 말로 "
+              "('3.5배'는 '3.5배로 늘었다'로 잘못 읽힌다). '" + MULT + "' 칸은 이용자가 배수를 직접 물을 때만 소수 한 자리 그대로 말할 것"
+              "(1.9를 '약 2배'로 반올림하면 판정 기준과 어긋나 보인다). " + analysis.STAGE_RULE,
+         keys=("판정 말하는 법", "판정 풀이", "배수")),
+    dict(text="이용자가 판정 이유를 물으면 '판정 기준'을 밝힐 것(예: -2.0배는 2배를 '넘지' 않아 '조금 적음').", keys=("판정 기준",)),
+    dict(text="'그 주 프로야구 홈경기'가 있으면 경기 수·관중과 '프로야구 홈경기 몫 추정'을 함께 말할 것"
+              "(벚꽃·축제만 말하고 야구를 빼면 늘어난 이유를 한쪽으로 몰게 된다).", keys=("프로야구",), marks=("프로야구",)),
+    dict(text="벚꽃·단풍 '지난 기록'이 있으면 그해 값을 지난 기록과 견줘 말할 것(예년보다 큰지 작은지).", keys=("지난 기록",)),
+    dict(text=DATE_RULE, keys=WEEK_KEYS, marks=("주차",)),
+    dict(text="'그 주 축제'가 있으면 그 주에 든 행사 일수·주말 일수를 함께 말할 것(행사가 이틀뿐인 주는 상승이 작게 나온다).",
+         keys=("그 주 축제",)),
+    dict(text="날씨와 일정은 판단 재료로 제시할 것. " + daily.WEATHER_RULE, keys=("날씨",)),
+    dict(text=daily.DAILY_WX_RULE, keys=("날마다 날씨",)),
+    dict(text=OUTSIDER_RULE, keys=OUTSIDER_KEYS),
+    dict(text="연휴 주면 '연휴 주였다'는 사실과 지난 설·추석 때의 반응을 근거로 연휴 영향의 가능성을 말하되, 증가·감소의 원인을 연휴로 확정하지 말 것. "
+              "'이 지역 지난 설·추석 주'가 있으면 견줘 예년보다 컸는지 작았는지를 말할 것.", keys=("연휴", "설·추석"), marks=("연휴",)),
+    dict(text="해마다 원값(이동 건수)을 직접 견주지 말고 평소 대비끼리 견줄 것(통신사 가입자 수 등 바탕이 해마다 달라짐).",
+         marks=("여러 해",), tools=("compare_past_years",)),
+    dict(text=TREND_RULE, marks=("여러 해",), tools=("compare_past_years",)),
+    dict(text="'주의'에 원자료 확인 필요 구간이 있으면 그것을 가장 먼저 말할 것.", keys=("원자료 확인",)),
+    dict(text="이용자가 '지난주'·'최근'을 물었는데 결과의 주가 그보다 앞이면 '지난주'라고 부르지 말고 '자료가 있는 가장 최근 주(날짜)'라고 말할 것.",
+         tools=("analyze_period", "rank_regions", "get_trend", "get_national_breakdown")),
+    dict(text="'지역 성격'에 추세 해석 주의가 있으면 몇 달 추세를 단정하지 말 것.", keys=("지역 성격",)),
+    dict(text="'주의'·'지역 성격'이 있으면 함께 전할 것.", keys=("주의", "지역 성격")),
+    # 순위
+    dict(text="'평소보다 늘어난 곳'과 '평소보다 줄어든 곳'은 따로 보여 줄 것. 두 목록을 하나로 합치거나 다시 줄 세우지 말고, "
+              "각 목록의 순서는 결과 그대로 둘 것(작은 군의 +30%는 평범할 수 있다). '평소와 가장 크게 달랐던 곳'처럼 방향 없이 물으면 "
+              "늘어난 곳을 먼저 보여 주고, 줄어든 곳은 그 아래에 따로 짧게 보여 줄 것.", keys=("평소보다 늘어난", "평소보다 줄어든")),
+    dict(text="결과에 나온 곳은 줄이지 말고 다 보여 줄 것. 이어서 볼 때는 그다음 순위부터.", keys=("순위", "이어서")),
+    # 0.8.x(AQ-Test 2차 7번·Manual Test 12-14 ②): 판정이 센 순서를 '증가율 1위'로 읽음(PlayMCP '가장 크게 늘어난' → 도봉구)
+    dict(text="순위는 '순위 방식'에 적힌 순서다. 그 순서가 '평소 유입 대비 증감률 순'이 아니면 증가율 순이 아니므로 "
+              "'증가율 1위'·'가장 크게 늘어난 곳'이라고 말하지 말 것(증가율은 줄마다의 '평소 유입 대비 증감률' 칸).", keys=("순위 방식",)),
+    dict(text="'명절 주 공통 흐름'이 있으면 첫 문장에 그 흐름(판정한 지역 가운데 몇 곳이 평소 등락 2배 넘게 달라졌는지)부터 말하고, "
+              "1위 지역을 앞세워 말하지 말 것.", keys=("명절 주 공통 흐름",)),
+    dict(text="'한 번에 보여 주는 길이'·'이어서'가 있으면 이미 받은 부분만 답하고, 그 문장대로 이어서 볼지 이용자에게 물을 것(스스로 여러 번 불러 다 펼치지 말 것). "
+              "'기간 요약'은 물을 때만.", keys=("한 번에 보여 주는", "이어서")),
+    dict(text="시군구 순위('많이 오는 곳')는 '읽는 법'을 함께 전하고, 좋은 곳·인기 지역처럼 평가하는 말은 '평소 대비 몇 %'처럼 기준을 밝힐 때만 쓸 것.",
+         tools=("rank_regions",)),
+    # 흐름
+    # CI 검사(12-15): '전 주'가 든 칸은 결과에 없음 — 옛 RULES처럼 흐름 Tool에 늘
+    dict(text="변화를 말할 때 전 주 대비만 말하지 말고 analyze_period로 평소 대비 판정을 함께 볼 것.", tools=("get_trend",)),
+    dict(text="유입−유출(순유입)은 방문·통근 이동의 차이일 뿐 인구가 늘거나 줄었다는 뜻이 아니다.", keys=("유출", "순유입")),
+    dict(text="'시 단위 주의'가 있으면 구 관외 유입을 더해 '시 밖에서 온 유입'이라고 부르지 말 것.", keys=("시 단위",)),
+    # CI 검사(12-15): 연령·성별·입지유형은 칸 이름이 아니라 값('item')이라 칸으로는 안 걸림 — 전국 나눠 보기 Tool에 늘
+    dict(text=NATIONAL_RULE, tools=("get_national_breakdown",)),
+    # 연도·날짜
+    dict(text=YEAR_RULE, tools=("analyze_period", "check_festival_visitors", "forecast_period", "get_events", "get_bloom_foliage",
+                                "compare_past_years")),
+    dict(text=DAY_RULE, keys=DAY_KEYS),
+    # 축제·예측
+    dict(text="예측은 100km 밖 비교 지역 몫을 뺀 상승률이다. '평소보다 몇 %'·'평소의 몇 배'로 바꿔 말하지 말고, 평소 대비는 '참고: 지난 회차 평소 대비 평균'을 따로 인용할 것. "
+              "'예측: 하지 않음'이면 그 이유를 그대로 전하고 숫자를 지어내지 말 것. 범위는 '신뢰구간·오차범위'라고 부르지 말 것.", keys=("예측",)),
+    dict(text="방문객 수(명)를 예측하거나 지어내지 말 것(이 결과와 따로라도). 주최 측 과거 발표는 출처와 함께 사실로만 말하고, "
+              "건수를 명으로 바꾸거나 둘의 관계로 방문객을 보정하자고 제안하지 말 것.", tools=("forecast_period", "check_festival_visitors")),
+    dict(text="'참고: 예상 관외 유입'은 가운데 값만 말하지 말고 범위와 함께 말할 것. 건수로 물으면 그 칸을 그대로 쓰고 직접 계산하지 말 것. "
+              "반드시 '하루 평균 이동 건수'라고 말하고 '명'으로 바꾸지 말 것.", keys=("예상 관외 유입",)),
+    dict(text="예측을 말할 때 '과거 채점에서 예측 대상 축제도 셋 중 하나는 그해 크게 늘지 않았다'를 반드시 함께 말할 것.", keys=("예측",)),
+    dict(text="'작년보다 늘었나'는 '지난 회차'·'회차별 이동' 표의 상승률(100km 밖 비교 지역 몫 뺀 값·평소 대비)끼리 견줄 것. "
+              "이동 건수 원값을 해마다 직접 견주지 말 것(통신사 가입자 수 등 바탕이 해마다 달라짐).", keys=("지난 회차", "회차별")),
+    # 날짜별 방문자(관광공사)
+    dict(text="기간은 하루 평균을 먼저 말할 것. 여러 날을 직접 더하지 말고, 결과의 '연인원(같은 사람이 날마다 다시 세어짐)'을 쓰되 '방문객 ○명'이 아니라 "
+              "'연인원 ○명'으로 부르고 '모두 몇 명(서로 다른 사람 수)은 아니에요'를 함께 말할 것. 연인원은 관광공사 값이 있는 날만 더한 것이고, "
+              "빠진 날이 있으면 결과의 그 문장도 전할 것. 주최 측 발표와 견줄 때는 출처를 나누고 세는 방법이 달라 그대로 견주기 어렵다고 말할 것.",
+         keys=("연인원",)),
+    dict(text="'추정 범위(이 서비스)' 칸은 늘 범위 그대로 말하고 가운데 값 하나로 줄이지 말 것. '읽는 법'이 있으면 왜 관광공사 값과 추정이 "
+              "이어져 나오는지 그 문장으로 전할 것. 표로 보여 줄 때도 관광공사 값과 추정 범위를 다른 칸에 둘 것.", keys=("범위(이 서비스",)),
+    dict(text="'날짜별로 나누지 않은 주'는 '결과 문장'대로 그 주 하루 평균 범위만 말할 것. 이용자가 그래도 날짜별 값을 찾으면 그때 "
+              "'이용자가 날짜별 값을 찾을 때 알려 줄 이유'를 전할 것(날짜별 숫자를 지어내지 말 것).", keys=("나누지 않은",)),
+    # 0.8.2: 경산 3월 평일 +60–75% → 4월 1일 −36%(보조자료 대조 2026-11-30)
+    dict(text="3월 값은 새 학기·새 직장으로 막 옮겨 온 사람이 한 달 동안 '외지인'으로 잡힐 수 있어요(관광공사는 그 전달에 거의 안 온 사람을 외지인으로 셈). "
+              "대학·공단이 많은 곳은 3월 평일이 부풀고 4월 1일에 뚝 떨어질 수 있습니다.", marks=("3월",)),
+    dict(text="'평소 같은 요일보다'는 그 날 앞쪽 같은 요일과 견준 것이다. '이 지역 평소 방문 모습'은 이용자가 그 지역이 어떤 곳인지 "
+              "묻거나 평소 대비를 읽을 때만 꺼낼 것.", keys=("같은 요일",)),
+    # 벚꽃·단풍·일정
+    dict(text="벚꽃·단풍 날짜는 기상청 관측일이다. 웹 기사의 예보·예상 날짜가 있어도 관측일을 먼저 말하고, 웹 내용은 출처를 나눠 덧붙일 것.",
+         tools=("get_bloom_foliage",), keys=("벚꽃", "단풍")),
+    dict(text="'그 주 유입'이 '이동 자료에 없는 주'면 유입을 추정하거나 앞뒤 주로 미루어 결론 내지 말 것.", keys=("그 주 유입", "이동 자료")),
+    # 생활인구
+    dict(text="'추정 방법'을 한 줄로 함께 말할 것.", keys=("추정 방법",)),
+    dict(text="'인구감소지역 지정' 칸은 이용자가 지정을 묻거나, 공표 값이 없는 까닭을 말할 때만 그대로 전할 것.", keys=("인구감소지역 지정",)),
+    dict(text="추정치를 말할 때는 이 한 줄도 함께 말할 것: 생활인구는 주민등록 주소를 집으로 보고, 이 추정의 바탕인 이동 건수는 한 달 동안 밤(0–6시)에 가장 오래 머문 곳을 집으로 본다. "
+              "그래서 주소와 실제 사는 곳이 다른 사람(다른 지역 대학에 다니는 학생, 군 장병 등)이 많은 지역은 차이가 날 수 있다. "
+              "이 지역이 그렇다는 뜻은 아니니 지역 사정을 지어내 붙이지 말 것.", keys=LIFE_EST_KEYS),
+    dict(text="추정은 늘 범위로 말하고, 가운데 값 하나(예: '약 5.32만 명')로 줄여 말하지 말 것. 첫 문장에도 범위를 쓸 것. "
+              "표로 낼 때는 공표 값과 추정치를 다른 칸에 두고, 추정 칸에는 범위를 넣을 것(한 줄 시계열처럼 보이지 않게).",
+         keys=LIFE_EST_KEYS),
+    dict(text="보고서·자료에 쓸 때는 '생활인구 ○만 명'이 아니라 결과의 '보고서용 표기 예'를 그대로 권할 것(범위 포함).", keys=("보고서용 표기 예",)),
+    dict(text="추정치로 보도자료를 써 달라고 하면 보도자료 형식(제목·부제·기관명·배포 일시 같은 모양)으로는 쓰지 말 것. "
+              "대신 '비공식 참고 분석'으로, 같은 분석(등록인구 대비 배수, 전월·전년 대비 증감, 가장 많은 달)은 추정치와 범위를 붙여 해 줄 것.",
+         tools=("get_population",)),
+    dict(text="성별·연령별 체류인구, 체류일수, 숙박 여부, 카드 사용액은 이 서비스로 추정할 수 없다고 말하고 숫자를 만들지 말 것. "
+              "공표된 달의 이런 값은 생활인구 공표 보도자료(KOSIS 표에는 성별·연령만 있음), 카드·소비 금액은 "
+              "한국관광 데이터랩 '관광소비'를 안내할 것.", tools=("get_population",)),
+    dict(text="'그 달 나우캐스트 관외 유입 주 평균(건)'은 하루 평균 이동 건수(그 달 주차들의 하루 평균을 평균낸 값)다. "
+              "'주 평균 ○건'이라고 옮기지 말고 '하루 평균 ○건'이라고 말할 것.", keys=("관외 유입 주 평균",)),
+    dict(text="아직 공표되지 않은 달을 답할 때는 ① 공표 전 참고 추정이라 실제 공표 값과 다를 수 있음 "
+              "② 공식 수치처럼 인용하거나 퍼뜨리지 말 것 ③ 결과의 '이 달 생활인구 공표'(공표일 또는 공표 예상)를 함께 알릴 것.",
+         keys=("생활인구 공표", "공표 예정")),
+]
+# 결과마다 붙는 공통 줄(0.8.0의 공통 6줄 960자를 줄임 — 뜻은 그대로: 출처 단서·'왜' 세 가지·오차범위)
+COMMON_RULES = [
+    "답 끝에 아래 '답 끝에 적을 출처'를 줄마다 그대로 적을 것(표·그래프·짧은 답에도, 문장에서 '비공식'이라 했어도 따로). "
+    "여러 Tool 결과를 썼으면 각 출처 줄을 모두 적고, 똑같은 줄만 한 번으로 줄일 것. 웹 등 다른 곳 내용은 그 출처를 따로 밝힐 것.",
+    "판정·비교·추정을 말할 때는 '빅데이터 Insight 판정으로는'처럼 계산한 곳을 밝힐 것('제가 계산한' 같은 말 금지). "
+    "나우캐스트는 국가데이터처 원자료 이름이므로 이 서비스를 '나우캐스트 MCP'·'나우캐스트 분석'처럼 부르지 말 것.",
+    WHY_RULE + " '신뢰구간'·'오차범위'·'유의하다'·'변동성'은 쓰지 말고, '평소 등락'을 '변동 폭'·'최고·최저 차이'로 바꾸지 말 것. "
+    "범위·기간은 '~' 대신 '–'로 쓸 것(어떤 화면에서는 '~' 두 개 사이가 취소선으로 그어진다).",
+]
+NO_DATA_RULE = ("이 서비스 자료에는 지역별 출발지·연령·성별·시간대·체류 시간·방문 목적(귀향·관광·출장 등)이 없다. "
+                "그런 분석을 할 수 있다고 말하거나 다음 단계로 제안하지 말 것(필요하면 데이터랩 등 다른 자료를 출처와 함께 안내).")
+# 말 풀이: 결과 칸 이름에 그 말이 있으면 한 줄(0.8.x — AQ-Test 3·5·9번 '고향 사람' 질문에서 풀지 않고 씀)
+GLOSSARY = [
+    ("100km", "'100km 밖 비교 지역 몫을 뺀'", "멀리 떨어진 다른 지역도 함께 늘어난 만큼을 뺀 값이에요(전국이 같이 붐빈 몫을 덜어 냄)."),
+    ("평소 등락", "'평소 등락'", "평범한 주에 보통 오르내리는 정도예요(가장 높은 주와 낮은 주의 차이가 아니에요)."),
+    ("관외", "'관외 유입'", "다른 시군구에서 들어온 이동이에요."),
+    ("관내", "'관내 이동'", "같은 시군구 안에서 오간 이동이에요."),
+    ("%p", "'%p'", "퍼센트끼리의 차이예요(10%에서 15%면 5%p).", "글"),   # '%p'는 칸 이름이 아니라 값 글에 나옴(CI 검사 12-15)
+    ("연인원", "'연인원'", "같은 사람이 날마다 다시 세어진 합이에요(서로 다른 사람 수가 아니에요)."),
+]
 
 
 SEOUL_RESIDENTIAL = {"양천구", "관악구", "은평구", "중랑구", "도봉구", "노원구", "강북구", "강동구"}
@@ -356,8 +408,69 @@ def _profile_calc(sido, sigungu):
     return out or None
 
 
+import contextvars   # noqa: E402
+CURRENT_TOOL = contextvars.ContextVar("current_tool", default="")   # 0.8.x: 지금 부른 Tool 이름(규칙 붙음 조건 'tools')
+HEAD_KEYS = ("값의 성격", "답할 때 지킬 것", "말 풀이", "답 끝에 적을 출처", "세는 사람", "서비스 도구")
+
+
+def _keys(x, out=None):
+    """결과 안 모든 칸 이름(안쪽 dict·list까지). 값 글은 보지 않음."""
+    out = set() if out is None else out
+    if isinstance(x, dict):
+        for k, v in x.items():
+            out.add(str(k))
+            _keys(v, out)
+    elif isinstance(x, (list, tuple)):
+        for v in x:
+            _keys(v, out)
+    return out
+
+
+def _marks(txt):
+    """값으로만 알 수 있는 표지(여러 해·연휴 주·프로야구). 결과 글 전체에서 한 번 봄."""
+    m = set()
+    if "연휴" in txt or "설·추석" in txt:
+        m.add("연휴")
+    if "프로야구" in txt:
+        m.add("프로야구")
+    if re.search(r"20[12]\d\.\d{1,2}\.\d주차", txt):
+        m.add("주차")
+    years = {a or b for a, b in re.findall(r"(20[12]\d)\.\d{1,2}\.\d주차|(20[12]\d)년", txt)}
+    if len(years) >= 2:
+        m.add("여러 해")
+    if re.search(r'"날짜": "20\d\d-03-\d\d\(', txt):     # 0.8.x A3: 날짜별 줄(관광공사·추정)에 3월 날짜가 있을 때
+        m.add("3월")
+    return m
+
+
+def _rules_for(r, calc, tool):
+    keys = _keys(r)
+    txt = json.dumps(r, ensure_ascii=False, default=str)
+    marks = _marks(txt)
+    out = []
+    for rule in RULE_TABLE:
+        hit = (tool and tool in rule.get("tools", ())) \
+            or any(t in k for t in rule.get("keys", ()) for k in keys) \
+            or bool(marks & set(rule.get("marks", ())))
+        if hit and rule["text"] not in out:
+            out.append(rule["text"])
+    out += COMMON_RULES
+    out.append(NO_DATA_RULE)   # 결과를 받은 뒤 '연령별로 볼까요?' 같은 제안을 막는 줄 — 결과 안에 늘
+    if calc:
+        out.append(CALC_BASIS_RULE)
+    gloss = [f"{w}: {g}" for t, w, g, *where in GLOSSARY
+             if (t in txt if where == ["글"] else any(t in k for k in keys))]
+    return out, gloss
+
+
+def _strip_head(r):
+    """결과 속 결과에서 머리말·서비스 도구를 뺌(알맹이 칸은 그대로)."""
+    return {k: v for k, v in r.items() if k not in HEAD_KEYS} if isinstance(r, dict) else r
+
+
 def _answer(r, kind, source, calc=False):
-    """결과 앞에 값의 성격·답 규칙·답 끝에 적을 출처를 붙인다(오류 결과에는 붙이지 않음).
+    """결과 앞에 값의 성격·답 규칙·말 풀이·답 끝에 적을 출처를 붙인다(오류 결과에는 붙이지 않음).
+    0.8.x 결과 틀: 규칙은 RULE_TABLE에서 이 결과에 맞는 줄만(_rules_for), 서비스 도구는 Tool이 바뀐 뒤 14일만(_tool_notice).
     calc=True면 출처와 별도 줄로 '계산: 빅데이터 Insight: 지역별 유입인구(…정부 공식 통계 아님)'를 붙인다
     (한 줄에 붙여 두면 AI가 계산 주체를 'KOBIGS 나우캐스트 서비스'로 읽음, 2026-11-14 시험)."""
     if not isinstance(r, dict) or "error" in r:
@@ -368,27 +481,27 @@ def _answer(r, kind, source, calc=False):
         txt = json.dumps(r, ensure_ascii=False, default=str)
         if "날씨 관측소" in txt or "그 주 날씨" in txt:
             lines.insert(1, "날씨: 기상청 종관기상관측(ASOS) 관측값")
-    head = {"값의 성격": NATURE[kind],
-            "답할 때 지킬 것": RULES.get(kind, []) + [
-                "답 끝에 아래 '답 끝에 적을 출처'를 줄마다 그대로 적을 것(그래프·표로 답할 때도, 짧은 답에도). "
-                "문장 속에 '비공식 계산'이라고 설명했어도 이 줄은 따로 붙일 것. "
-                "웹 검색 등 다른 곳에서 가져온 내용은 그 출처를 따로 밝힐 것.",
-                "판정·비교·추정을 말할 때는 '빅데이터 Insight의 추정으로는', '빅데이터 Insight 판정으로는'처럼 계산한 곳을 밝혀 말할 것. "
-                "이 값은 AI가 계산한 것이 아니므로 '제가 계산한' 같은 말을 쓰지 말 것. 나우캐스트는 국가데이터처 원자료 이름이므로, "
-                "'나우캐스트 MCP', '나우캐스트 분석'처럼 나우캐스트를 붙여 이 서비스를 부르지도 말 것(커넥터 이름이 nowcast-mcp여도).",
-                "'평소 등락'을 '변동 폭'·'변동성'·'최고·최저 차이'로 바꿔 말하지 말 것(평소 등락은 평범한 주에 보통 오르내리는 정도다. 최고·최저 차이로 읽으면 배수가 부풀려 보인다). "
-                "'통계적으로 유의하다·두드러진다'는 말도 쓰지 말 것(검정을 한 것이 아니다).",
-                "이 서비스 자료에는 지역별 출발지·연령·성별·시간대·체류 시간·방문 목적(귀향·관광·출장 등)이 없다(예: 귀향객만 따로 셀 수 없다). 그런 분석을 이 서비스로 할 수 있다고 "
-                "말하거나 다음 단계로 제안하지 말 것(데이터랩 등 다른 자료가 필요하면 그 출처를 밝혀 안내할 것).",
-                CALC_BASIS_RULE,
-                # 0.7.0 C2: 결과 속 규칙으로도(11-28 PlayMCP TEST: 서버 결과는 '–'인데 AI가 제 말로 '~'를 써서 취소선)
-                "범위·기간은 '~' 대신 '–'로 쓸 것(예: 7월 25일–8월 10일). 어떤 화면에서는 한 문단의 '~' 두 개 사이가 "
-                "취소선으로 그어져 숫자가 지워져 보인다."],
-            "답 끝에 적을 출처": lines}
     r = {k: v for k, v in r.items() if k != "출처"}
+    rules, gloss = _rules_for(r, calc, CURRENT_TOOL.get())
+    head = {"값의 성격": NATURE[kind], "답할 때 지킬 것": rules}
+    if gloss:
+        head["말 풀이"] = gloss
+    head["답 끝에 적을 출처"] = lines
     if kind in COUNT_KINDS:
         r = {"세는 사람": WHO_COUNTED, **r}
-    return {**head, **r, "서비스 도구": TOOL_NOTICE}
+    notice = _tool_notice()
+    return {**head, **r, **({"서비스 도구": notice} if notice else {})}
+
+
+def _tool_notice():
+    """Tool 정보가 바뀐 뒤 14일만 짧은 업데이트 안내(0.8.x — 그 밖엔 get_metadata)."""
+    try:
+        changed = dt.date.fromisoformat(TOOLS_CHANGED)
+    except ValueError:
+        return None
+    if (kst.today() - changed).days > 14:
+        return None
+    return TOOL_NOTICE
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -419,7 +532,8 @@ def get_metadata() -> dict:
                 "앞으로 올 축제·행사 방문객 수(명) 예측 — 지난 날의 하루 외지인 수(명)는 있지만 앞날의 사람 수는 예측하지 않음(축제 주 예측은 이동 건수 상승률 %)",
                 "늘거나 준 원인 확정 — 같은 시기에 있었던 일과 지난 반응을 근거로 가능성까지만 말함",
                 "날씨·사고 같은 돌발상황을 내다보기",
-                "지역별 출발지·연령·성별·시간대·체류 시간·방문 목적(귀향·관광·출장 등)",
+                "지역별 출발지·연령·성별·시간대·체류 시간·방문 목적(귀향·관광·출장 등) — 시군구 성·연령별 외지인 방문자는 "
+                "한국관광 데이터랩 '지역별 현황 > 성/연령별 방문ㆍ소비 현황'에서 볼 수 있어요.",
                 "여러 해에 걸친 추세 판단",
                 "빠져나간 이동(유출)·순유입 — 자료 확인을 마칠 때까지 잠시 볼 수 없음",
             ],
@@ -568,9 +682,20 @@ def get_metadata() -> dict:
                                  "(국회입법조사처 NARS 입법·정책 169호, 하혜영, 2025. 나우캐스트 생활인구 사용자가이드 인용). "
                                  "체류인구를 머릿수로 보느냐 체류일수를 곱해 보느냐에 따라 결과가 달라진다(국토연구원 수시 23-29, 안소현 외, 2023).",
         },
+        # 0.8.2: 계산 줄이 빠지고 판정을 '나우캐스트에 따르면'으로 씀(AQ-Test 2차 11번)
+        "기사 인용 표기 예": {
+            "출처 줄": "출처: 국가데이터처 KOBIGS 나우캐스트(이동 건수), 한국관광공사 한국관광 데이터랩(날짜별 방문자)",
+            "계산 줄": "계산: 빅데이터 Insight: 지역별 유입인구(참고용 서비스, 정부 공식 통계 아님) — 판정·추정은 이 서비스의 비공식 계산",
+            "예시 문장": "빅데이터 Insight(참고용 비공식 서비스) 판정으로는 ○○군의 지난주 외부 유입이 평소보다 많았다(원자료: 국가데이터처 나우캐스트).",
+        },
         "출처": SOURCE,
-        "서비스 도구": TOOL_NOTICE,
+        # 0.8.x: 결과마다 싣던 Tool 목록은 여기에만(결과 끝 '서비스 도구'는 Tool 정보가 바뀐 뒤 14일만)
+        "서비스 도구": {**TOOL_NOTICE, f"도구 목록({len(TOOLS)}개)": TOOLS, "도구가 바뀐 날": TOOLS_CHANGED},
     }
+
+
+LIST_UNIT_NOTE = ("이 목록의 시군구(구 포함) 단위로 유입 판정·날짜별 방문자·축제를 볼 수 있어요. 읍면동은 없고, 출퇴근이 많은 대도시 구는 "
+                  "생활인구 추정을 하지 않을 수 있어요(공표 값은 보여 줌). 일부 시는 축제가 구별로 나뉘지 않아 시 전체로 찾아요.")
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -619,6 +744,8 @@ def list_regions(keyword: str = "") -> list:
     for row in out:
         if "옛 이름" in row:
             row["옛 이름"] = "·".join(sorted(set(row["옛 이름"]))) + "(옛 이름으로 넣어도 같은 곳으로 계산)"
+    if out:   # 0.8.2: 결과에 없는 말('대도시 구는 추정 안 함')을 지어냄(AQ-Test 2차 12번) — 목록 끝에 한 줄
+        out.append({"단위 안내": LIST_UNIT_NOTE})
     return out
 
 
@@ -658,7 +785,8 @@ def _week_range(start_week, end_week, direction):
     return max(a, lo), b
 
 
-RankTop = Annotated[int, Field(description="시군구 순위에서 몇 곳까지(1–100, 기본 10)", ge=1, le=100)]
+TOP_MAX = 10   # 0.8.x: 순위는 10개씩 + 이어서(PP 5장). 입력 범위(le)는 옛 연결이 20·30을 보내도 오류가 안 나게 넉넉히 두고 코드에서 자름
+RankTop = Annotated[int, Field(description="시군구 순위에서 몇 곳까지(1–10, 기본 10 — 더 보려면 rank_from으로 이어서)", ge=1, le=100)]
 RankOrder = Annotated[Literal["하루 평균 유입 건수", "(주민 1명당) 하루 평균 유입 건수"],
                       Field(description="시군구 순위 방식. 기본은 하루 평균 유입 건수 순, 주민 수에 비해 많이 오는 곳을 물으면 "
                                         "'(주민 1명당) 하루 평균 유입 건수'(유출이면 같은 방식으로 유출 건수)")]
@@ -1071,10 +1199,26 @@ def compare_past_years(sido: Sido, sigungu: Sigungu, period: Period,
     bad = [r for r in rows if "error" in r]
     if len(bad) == len(rows):
         return bad[0]
-    return {"지역": f"{sido} {sigungu}", "기간": p["이름"],
-            "주별": [r for r in rows if "error" not in r],
-            "읽는 법": "기간이 여러 주라 주마다 해마다 견줬다. 주마다 '요약'을 함께 보고 말할 것.",
-            "출처": SOURCE}
+    # 0.8.x 결과 틀: 주마다 결과를 통째로(머리말·서비스 도구까지) 붙이면 2만 자를 넘었다(12-15 '2025-10' 3년 39,377자).
+    # 알맹이 칸은 그대로 두고 주마다의 머리말만 빼고, 바깥에 한 번. 주마다 같은 '주의'·'견주는 법'도 한 번.
+    weekly, notes, how = [], [], None
+    for r in rows:
+        if "error" in r:
+            continue
+        r = _strip_head(r)
+        how = how or r.pop("견주는 법", None)
+        r.pop("견주는 법", None)
+        for n in r.pop("주의", []) or []:
+            if n not in notes:
+                notes.append(n)
+        weekly.append(r)
+    out = {"지역": f"{sido} {sigungu}", "기간": p["이름"], "주별": weekly,
+           "읽는 법": "기간이 여러 주라 주마다 해마다 견줬다. 주마다 '요약'을 함께 보고 말할 것."}
+    if how:
+        out["견주는 법"] = how
+    if notes:
+        out["주의"] = notes
+    return _answer(_with_week_note(out, p), "judge", SOURCE, calc=True)
 
 
 def _compare_same_week(sido, sigungu, wo, years_back):
@@ -1281,7 +1425,7 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
             hit = sorted(hit, key=okey, reverse=up)
             first = max(1, int(rank_from or 1))
             inc = "(연휴 주 포함)" if any(w.get("hol") for w in hit) else ""
-            n_hit, hit = len(hit), hit[first - 1:first - 1 + max(1, min(int(top or 10), 30))]
+            n_hit, hit = len(hit), hit[first - 1:first - 1 + max(1, min(int(top or 10), TOP_MAX))]
             if first - 1 + len(hit) < n_hit:
                 out[f"이어서({'많았던' if up else '적었던'} 주)"] = (f"{n_hit}개{inc} 가운데 {first}–{first - 1 + len(hit)}번째를 보여 드렸어요. "
                                                            f"이어서 보여 드릴까요?(이용자가 원하면 rank_from={first + len(hit)}로 다시 부를 것)")
@@ -1366,7 +1510,7 @@ def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], ra
     }, "rank", SOURCE, calc=True)
 
 
-Top = Annotated[int, Field(description="늘어난 곳·줄어든 곳 각각 몇 곳까지(1–30, 기본 10)", ge=1, le=30)]
+Top = Annotated[int, Field(description="늘어난 곳·줄어든 곳 각각 몇 곳까지(1–10, 기본 10 — 더 보려면 rank_from으로 이어서)", ge=1, le=30)]
 UnusualFrom = Annotated[int, Field(description="몇 위부터 보여 줄지(기본 1, 이어서 볼 때 결과의 '이어서' 안내대로)", ge=1)]
 UnusualOrder = Annotated[Literal["평소 등락 대비 (보정) 변화 순", "평소 유입 대비 증감률 순", "평소 유입 대비 증감 건수 순"],
                          Field(description="순위 방식. 기본은 '평소 등락 대비 (보정) 변화 순'(판정이 센 순서, 그냥 '어디가 튀었나'). "
@@ -1397,7 +1541,7 @@ def _unusual(week: OneWeek = "", top: Top = 10, start_week: StartWeek = "", end_
                 analysis.week_dates(x)
     except Exception:
         return {"error": "start_week·end_week 형식은 'YYYY.MM.N주차'(예: '2023.06.1주차')."}
-    top = max(1, min(int(top or 10), 30))
+    top = max(1, min(int(top or 10), TOP_MAX))
     if order not in analysis.ORDERS:
         order = analysis.ORDERS[0]
     start = max(1, int(rank_from or 1))
@@ -1468,10 +1612,15 @@ def _unusual(week: OneWeek = "", top: Top = 10, start_week: StartWeek = "", end_
             sus_lines.extend(f"{x['지역']} — {t}" for t in analysis.suspect(sd, sg, wo))
     h = analysis.holidays(db).get(wo)
     notes = []
-    if analysis.is_long_holiday(h):
-        notes.append(f"연휴 주({h[2]})라 지역마다 연휴 반응이 달라 판정이 흔들린다. 순위는 참고만 할 것.")
     n_strong = sum(1 for x in rows if abs(x["배수"]) > 2)
+    flow = {}
+    if analysis.is_long_holiday(h):
+        # 0.8.x(AQ-Test 2차 7번): 명절 주엔 전국 공통 흐름을 결과 맨 앞으로(있던 문장·수를 옮기기만 — 새로 세는 수 없음).
+        # 끝에 있으면 AI가 1위 지역부터 말함
+        flow = {"명절 주 공통 흐름": f"연휴 주({h[2]})라 지역마다 연휴 반응이 달라 판정이 흔들린다. 순위는 참고만 할 것.",
+                "판정한 지역 수": len(rows), "평소 등락 2배 넘게 달라진 지역 수": n_strong}
     return _answer({
+        **flow,
         "주차": f"{wo // 1000}.{(wo // 10) % 100:02d}.{wo % 10}주차", "기간(월–일)": analysis.week_dates(wo),
         "날짜": analysis.date_ko(wo),
         "순위 방식": _order_line(order),
@@ -1561,7 +1710,7 @@ def rank_regions(period: Annotated[str, Field(description="지난 기간(날짜�
                  basis: Annotated[RankBasis, Field(description="'평소 대비'(평소보다 크게 늘어난·줄어든 곳) 또는 "
                                                                "'규모'(외지인이 많이 오는 곳)")] = "평소 대비",
                  area: Area = "전체",
-                 top: Annotated[int, Field(description="몇 곳까지(평소 대비는 늘어난 곳·줄어든 곳 각각 1–30, 규모는 1–100, 기본 10)",
+                 top: Annotated[int, Field(description="몇 곳까지(1–10, 기본 10 — 평소 대비는 늘어난 곳·줄어든 곳 각각. 더 보려면 rank_from으로 이어서)",
                                            ge=1, le=100)] = 10,
                  rank_from: Annotated[int, Field(description="몇 위부터(기본 1, 이어서 볼 때 결과의 안내대로)", ge=1)] = 1,
                  order: Annotated[str, Field(description="순서(비우면 기본). 평소 대비: '평소 등락 대비 (보정) 변화 순'(기본)·"
@@ -1595,11 +1744,11 @@ def rank_regions(period: Annotated[str, Field(description="지난 기간(날짜�
         o = order or "하루 평균 유입 건수"
         if o not in movement.ORDERS:
             return {"error": "규모 순위의 order는 '" + "'·'".join(movement.ORDERS) + "'."}
-        return _movement("유입", "시군구", "", sw, ew, "", top, rank_from, area, o)
+        return _movement("유입", "시군구", "", sw, ew, "", max(1, min(int(top or 10), TOP_MAX)), rank_from, area, o)
     o = order or analysis.ORDERS[0]
     if o not in analysis.ORDERS:
         return {"error": "평소 대비 순위의 order는 '" + "'·'".join(analysis.ORDERS) + "'."}
-    top = min(int(top or 10), 30)
+    top = max(1, min(int(top or 10), TOP_MAX))
     if one or not sw:
         r = _unusual(week=sw, top=top, order=o, rank_from=rank_from, area=area)
         if holiday_note and isinstance(r, dict) and "error" not in r:
@@ -1614,7 +1763,7 @@ def find_peak_periods(sido: Sido, sigungu: Sigungu,
                                                                "비우면 판정할 수 있는 전체")] = "",
                       basis: Annotated[RankBasis, Field(description="'평소 대비'(평소보다 크게 늘어난·줄어든 주) 또는 "
                                                                     "'규모'(그해 안에서 이동 건수가 가장 많았던 주)")] = "평소 대비",
-                      top: Annotated[int, Field(description="몇 개까지: 평소 대비는 늘어난 주·줄어든 주 각각, 규모는 해마다(1–30, 기본 10)",
+                      top: Annotated[int, Field(description="몇 개까지(1–10, 기본 10 — 평소 대비는 늘어난 주·줄어든 주 각각, 규모는 해마다. 더 보려면 rank_from으로 이어서)",
                                                 ge=1, le=30)] = 10,
                       rank_from: UnusualFrom = 1,
                       order: UnusualOrder = "평소 등락 대비 (보정) 변화 순") -> dict:
@@ -1631,11 +1780,11 @@ def find_peak_periods(sido: Sido, sigungu: Sigungu,
             return {"error": f"'{p0['이름']}'처럼 설·추석 연휴 주는 '몰린 때 찾기'에서 빼는 주라 고를 수 없다(연휴 주는 판정이 흔들림). "
                              "그때가 평소보다 많았는지는 analyze_period, 해마다 견주기는 compare_past_years로."}
     if basis == "규모":
-        return _peak_by_size(sido, sigungu, sw, ew, top)
+        return _peak_by_size(sido, sigungu, sw, ew, top, rank_from)
     return _unusual(top=top, start_week=sw, end_week=ew, sido=sido, sigungu=sigungu, order=order, rank_from=rank_from)
 
 
-def _peak_by_size(sido, sigungu, sw, ew, top):
+def _peak_by_size(sido, sigungu, sw, ew, top, rank_from=1):
     """한 지역에서 그해 안에서 관외 유입 원값이 가장 많았던 주(해마다 따로 — 해마다 바탕이 달라 해를 넘겨 원값을 견주지 않음). 0.8.0."""
     rows = analysis.series(db, sido, sigungu)
     if not rows:
@@ -1649,15 +1798,18 @@ def _peak_by_size(sido, sigungu, sw, ew, top):
             by_y.setdefault(wo // 1000, []).append((v, wo, wk))
     if not by_y:
         return {"error": "그 기간 자료가 없다. get_data_status로 기간을 확인할 것."}
-    top = max(1, min(int(top or 10), 30))
+    top = max(1, min(int(top or 10), TOP_MAX))
+    first = max(1, int(rank_from or 1))   # 0.8.x: 해마다 11번째부터 이어서
     out = {"지역": " ".join(analysis.current_name(db, sido, sigungu)), "기간": f"{analysis.label(a)} – {analysis.label(b)}",
            "해마다 가장 많이 온 주(관외 이동 원값)": {
                f"{y}년": [{"날짜": analysis.date_ko(wo), "하루 평균 유입 건수": round(v),
                           **({"그 주 공휴일": hol[wo][2]} if hol.get(wo) and hol[wo][2] else {})}
-                         for v, wo, wk in sorted(xs, reverse=True)[:top]]
+                         for v, wo, wk in sorted(xs, reverse=True)[first - 1:first - 1 + top]]
                for y, xs in sorted(by_y.items(), reverse=True)},
            "읽는 법": "해마다 그해 안에서 원값이 큰 주를 골랐다. 해마다 통신사 가입자 등 바탕이 달라 다른 해끼리 원값을 견주지 말 것. "
                    "평소보다 얼마나 많았는지는 basis '평소 대비'로.",
+           **({"이어서": f"해마다 {first}–{first + top - 1}번째를 보여 드렸어요. 이어서 보여 드릴까요?(이용자가 원하면 rank_from={first + top}로 다시 부를 것)"}
+              if any(len(xs) >= first + top for xs in by_y.values()) else {}),
            "주의": ["값은 사람 수가 아니라 이동 건수(일평균)다. '명'으로 말하지 말 것."]}
     return _answer(out, "nowcast", SOURCE)
 
@@ -1829,6 +1981,13 @@ def _visit_look(sido, sigungu, R=None):
     return out or None
 
 
+def _signed_pct(x):
+    """0.8.2: '평소 같은 요일보다'를 부호 붙인 글로 — 107을 '100 기준'으로 읽어 +7%로 바꾼 일(AQ-Test 2차 5번 화천).
+    숫자는 그대로(round). 107 → '+107%', -12 → '-12%', 0 → '0%'."""
+    n = round(x)
+    return f"+{n}%" if n > 0 else f"{n}%"
+
+
 def _daily_summary(R, a, b):
     """날짜별 기간이 한 달보다 길 때: 그 기간(데이터랩 실제 값) 안에서 가장 많이 온 날과 평소보다 가장 많이 늘어난 날."""
     days = [d for d in sorted(R.vis) if a <= d <= b]
@@ -1941,7 +2100,7 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
             if R:
                 u = R.usual(d)
                 if u:
-                    row["평소 같은 요일보다(%, +는 많음, -는 적음)"] = round((vis[d] / u - 1) * 100)
+                    row["평소 같은 요일보다(%, +는 많음, -는 적음)"] = _signed_pct((vis[d] / u - 1) * 100)
         elif est_on and last and d > last:
             mon = d - dt.timedelta(days=d.weekday())
             if mon not in est_cache:
@@ -1959,7 +2118,7 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
                 row["추정 아래·위(명)"] = [round(lo, -1), round(hi, -1)]
                 u = R.usual(d)
                 if u:
-                    row["평소 같은 요일보다(%, +는 많음, -는 적음, 추정 가운데)"] = round((v / u - 1) * 100)
+                    row["평소 같은 요일보다(%, +는 많음, -는 적음, 추정 가운데)"] = _signed_pct((v / u - 1) * 100)
             else:
                 if not any(w["주"] == mon for w in weeks_unsplit):
                     lo, hi, txt = daily.rng(W["est"], daily.W_WEEK[W["kind"]])
@@ -2030,6 +2189,61 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
     return _answer(out, "datalab", src, calc=est_used or R is not None)
 
 
+def _with_week_note(out, p):
+    """0.8.2: 달('2025-01')로 물은 주 단위 결과 — '기간' 바로 옆에 주 단위로 셌다는 한 줄(실제 앞뒤 날짜).
+    AI 평가 PlayMCP: '2025년 1월'이 12월 30일부터라 헷갈림."""
+    if p.get("종류") != "달" or not p.get("주차") or "기간" not in out:
+        return out
+    a = dt.date.fromisoformat(analysis.week_dates(p["주차"][0])[:10])
+    b = dt.date.fromisoformat(analysis.week_dates(p["주차"][-1])[-10:])
+    line = (f"주 단위로 셈 — 그 달에 목요일이 든 주들이라 앞뒤 며칠이 들어가요"
+            f"({a.year}년 {a.month}월 {a.day}일–{b.year}년 {b.month}월 {b.day}일).")
+    res = {}
+    for k, v in out.items():
+        res[k] = v
+        if k == "기간":
+            res["기간 안내(주 단위)"] = line
+    return res
+
+
+RAW_K, COMP_K = "평소 유입 대비 증감률(%)", "(100km 밖 비교 지역 몫 뺀) 보정한 증감률(%)"
+
+
+def _with_round_line(x):
+    """0.8.2: 회차마다 '풀이' 한 줄 — 있는 두 숫자(평소 대비·100km 밖 몫 뺀 값)만, 판정·단계 말은 안 붙임(새 숫자 없음).
+    모의 시험 3번 영덕 대게: 날짜별 방문자(명)와 회차별 이동(건) 결론이 갈릴 때 세 판 모두 첫 문장이 섞임."""
+    if not isinstance(x, dict) or x.get(RAW_K) is None or x.get(COMP_K) is None:
+        return x
+    p, f = x[RAW_K], x[COMP_K]
+    if abs(p) < 0.5:
+        head = "평소와 거의 같았"
+    else:
+        head = f"평소보다 {abs(round(p))}% {'늘었' if p > 0 else '줄었'}"
+    if abs(f - p) < analysis.SAME_PCT:
+        line = f"{head}고, 100km 밖 비교 지역 몫을 빼도 거의 같아요."
+    else:
+        c = p - f
+        tail = "평소와 거의 같은 셈이에요." if abs(f) < 0.5 else f"{abs(round(f))}% {'많은' if f > 0 else '적은'} 셈이에요."
+        line = (f"{head}지만, 100km 밖 비교 지역{'도' if c * p > 0 else '이'} 함께 {'늘어난' if c > 0 else '줄어든'} 몫을 빼면 " + tail)
+    return {**x, "풀이": line}
+
+
+def _top_day(rows):
+    """0.8.2: 보이는 날짜별 줄(같은 31일 창·같은 반올림 값) 가운데 관광공사 값이 가장 큰 날 — 같으면 앞 날짜.
+    12-12 PlayMCP가 진해 군항제에서 바로 아래 더 큰 날을 두고 다른 날을 '가장 많은 날'이라 함. 관광공사 값이 있는 날이 없으면 None."""
+    best = None
+    for row in rows or []:
+        v = row.get("방문자(관광공사, 명)") if isinstance(row, dict) else None
+        if v is None:
+            continue
+        if best is None or v > best[1]:
+            best = (row["날짜"], v)
+    if not best:
+        return None
+    d = dt.date.fromisoformat(best[0][:10])
+    return f"{daily.date_ko(d)} {best[1]:,}명"
+
+
 def _area_period(sido, p):
     """시도·전국의 한 기간: 주마다 평소(직전 8주, 연휴 주 뺌) 대비와 평소 등락으로 판정(비교 지역 없음 — 시도끼리 같은 주에
     함께 움직이는 몫을 뺄 짝이 없어서). 0.8.0."""
@@ -2072,7 +2286,7 @@ def _area_period(sido, p):
                   "시도·전국은 날짜별 방문자(명)가 없다. 사람 수가 궁금하면 시군구로 물을 것."]}
     if cat == "전국":
         out["주의"].append("전국 유입은 시군구 경계를 넘은 이동 전체다(전국에서는 유입과 유출이 같다).")
-    return _answer(out, "judge", SOURCE, calc=True)
+    return _answer(_with_week_note(out, p), "judge", SOURCE, calc=True)
 
 
 @mcp.tool(annotations=READ_ONLY)
@@ -2141,7 +2355,7 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
                          "아직 열린 회차가 없다. 다가올 회차는 forecast_period로."}
     s0, e0, nm = rounds[-1]
     out = {"축제": F.get("축제", nm), "지역": f"{sido} {sigungu}", **({"지역 안내": moved} if moved else {}), "본 회차": f"{s0}–{e0}",
-           "회차별 이동(주된 주, 평소 대비)": F["지난 회차"],
+           "회차별 이동(주된 주, 평소 대비)": [_with_round_line(x) for x in F["지난 회차"]],
            "회차별 읽는 법": "회차마다 축제 주된 주의 하루 평균 이동 건수(건)가 평소보다 몇 % 달랐는지다. '명'이 아니다. "
                         "해마다 평소 대비끼리 견줄 것."}
     for k in ("평소 등락(%)", "평소 등락 읽는 법"):
@@ -2155,6 +2369,9 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
                   "이 지역 평소 방문 모습", "날씨 관측소"):
             if k in D:
                 out["날짜별 외지인" if k == "data" else k] = D[k]
+        top = _top_day(D.get("data"))
+        if top:
+            out["가장 많이 온 날(관광공사 값)"] = top
         out["주의"] = D.get("주의", [])
     if len(rounds) > 1:
         out["다른 회차(날짜별 외지인은 period로 그 회차를 골라 다시)"] = [f"{a}–{b}" for a, b, _ in rounds[:-1]][-5:]
@@ -2196,8 +2413,10 @@ def _region_row(sido, sigungu, weeks, a, b):
     tb = safe.call("판정 표(견주기)", analysis.period_table, db, default={}) or {}
     ws = [w for w in (tb.get(analysis.canon(sido, sigungu)) or {}).get("weeks", []) if w["wo"] in weeks]
     if ws:
+        # 0.8.2: 판정 아래 rank_regions와 같은 '판정 풀이'(새 숫자 없음) — 속초 −2.4% '아주 적음'·강릉 +36.2% '평소 수준'이 거꾸로 보임
         row["주마다 평소 대비"] = [{"날짜": analysis.date_ko(w["wo"]), "평소 유입 대비 증감률(%)": analysis._pct(w["dev"]),
-                                "보정한 증감률(%)": analysis._pct(w["final"]), "판정": w["verdict"]} for w in ws]
+                                "보정한 증감률(%)": analysis._pct(w["final"]), "판정": w["verdict"],
+                                **({"판정 풀이": t} if (t := analysis.speak_short(w)) else {})} for w in ws]
         if len(ws) > 1:
             row["기간 평균 평소 대비(%)"] = analysis._pct(sum(w["dev"] for w in ws) / len(ws))
     else:
@@ -2265,6 +2484,10 @@ def compare_regions(period: Period,
                    "'하루 평균 외지인'은 관광공사 사람 수(명)라 규모를 견줄 때 쓴다. 이동 건수(건)와 사람 수(명)를 섞지 말 것.",
            "주의": ["외지인 수는 관광공사 값이 있는 날만의 평균이다(약 한 달 늦게 나옴).",
                   "원인은 이 결과로 단정하지 말 것. 그때 있었던 일은 get_events로 지역마다."]}
+    hol = analysis.holidays(db)
+    if any((hol.get(w) or (0, 0, ""))[1] > 0 for w in weeks):   # 0.8.2: 설·추석 연휴 주 — 숫자는 그대로(연휴 주를 빼지 않음)
+        out["주의"].insert(0, "이 기간에 설·추석 연휴 주가 들어 있어 전국이 함께 움직였을 수 있어요. 판정은 평소 주보다 흔들립니다.")
+    out = _with_week_note(out, p)
     return _answer(out, "rank", SOURCE + " / 날짜별 방문자: 한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정)", calc=True)
 
 
@@ -2382,7 +2605,10 @@ def get_data_status() -> dict:
     return {
         "안내": NOTICE,
         "data": [{"자료": n, "단위": u, "최신 시점": l, "새 자료가 들어온 날": arr.get(n) or f, "마지막으로 확인한 시각": f,
-                  "최근 받기 실패": bool(x)} for n, u, l, f, x in rows],
+                  "최근 받기 실패": bool(x),
+                  # 0.8.2: 최신일만 보여 '그 뒤는 없다'로 읽힘(AQ-Test 2차 1번)
+                  **({"그 뒤": "최신 날 뒤 약 한 달은 analyze_period(날짜로)에서 이 서비스의 추정 범위로 볼 수 있음"}
+                     if n.startswith("한국관광 데이터랩") else {})} for n, u, l, f, x in rows],
         "손으로 넣는 자료": safe.call("손 자료 상태", manual.status, default=[]),
         "손으로 넣는 자료 안내": "자동으로 받지 않고 시즌·관측이 끝난 뒤 운영자가 넣는 자료다. '자료 기준' 뒤의 일은 아직 없다. "
                          "그 뒤 일을 물으면 '이 서비스에는 ○○까지 있다'고 말하고 원출처(KBO·기상청 날씨누리 등)를 안내할 것.",
@@ -2423,19 +2649,58 @@ if UPDATE_CODE:
     _old = dict(TOOL_NOTICE)
     TOOL_NOTICE.clear()
     TOOL_NOTICE.update({
+        # 0.8.x: Tool 목록은 get_metadata로만(결과마다 17개를 싣지 않음). 이 칸은 Tool 정보가 바뀐 뒤 14일만 붙음(_tool_notice)
         "버전": _old["버전"],
-        f"도구 목록({len(TOOLS)}개)": TOOLS,
-        "도구가 바뀐 날": TOOLS_CHANGED,
         "업데이트 확인": UPDATE_CODE,
-        "안내": ("지금 쓰는 도구 설명 끝의 [업데이트 확인] 값이 위 값과 다르거나 그 줄이 없으면, "
-               "대화에서 한 번만 아래 문장을 이용자에게 전할 것. 같으면 아무 말도 하지 말 것. "
-               "값이나 비교 과정은 이용자에게 말하지 말 것."),
-        "이용자에게 전할 문장(쓰고 있는 AI에 맞는 것 하나만)": {
+        "안내": ("지금 쓰는 도구 설명 끝의 [업데이트 확인] 값이 위 값과 다르거나 그 줄이 없으면, 대화에서 한 번만 아래 문장 중 "
+               "쓰고 있는 AI에 맞는 것을 이용자에게 전할 것. 같으면 아무 말도 하지 말 것. 값이나 비교 과정은 말하지 말 것."),
+        "이용자에게 전할 문장": {
             "Claude": "빅데이터 Insight에 업데이트가 있습니다. 설정의 커넥터(또는 플러그인) 화면에서 빅데이터 Insight의 '…' → '도구 목록 새로 고침'을 눌러 주세요. 메뉴가 없으면 연결 해제 → 다시 연결해 주세요.",
             "ChatGPT": "빅데이터 Insight에 업데이트가 있습니다. 설정 → 플러그인 → 빅데이터 Insight → 도구 새로고침을 해 주세요.",
             "그 밖의 AI": "빅데이터 Insight에 업데이트가 있습니다. 설정 메뉴에 들어가셔서 다시 연결해 주세요.",
         },
     })
+
+
+# 0.8.x: 옛 Tool 이름(0.8.0에서 바뀐 여덟)으로 부르면 MCP 기본 오류('Unknown tool') 대신 안내를 돌려줌 —
+# 도구 목록을 새로 받지 않은 연결이 실제로 부딪히는 자리(12-12 이용 기록). 이용 기록은 guard가 그대로 '이용자 실패'로 셈.
+OLD_TOOL_NEW = {
+    "get_datalab_daily": "analyze_period(날짜로)", "get_region_calendar": "get_events",
+    "get_movement": "get_trend·rank_regions·get_national_breakdown", "find_unusual_regions": "rank_regions·find_peak_periods",
+    "forecast_festival": "forecast_period·check_festival_visitors", "compare_same_week": "compare_past_years",
+    "analyze_region_week": "analyze_period", "estimate_life_pop": "get_population",
+}
+
+
+def _install_tool_hooks(tool_manager):
+    """Tool을 부를 때: 지금 Tool 이름을 CURRENT_TOOL에(규칙 붙음 조건), 옛 이름이면 안내."""
+    import functools
+    orig = tool_manager.call_tool
+
+    @functools.wraps(orig)
+    async def call_tool(name, arguments, *args, convert_result=False, **kwargs):
+        if name not in tool_manager._tools:
+            base = name.split("__")[-1]
+            if base in OLD_TOOL_NEW:
+                out = {"error": f"'{base}'는 이 서비스 0.8.0에서 이름이 바뀐 옛 Tool이다(지금은 {OLD_TOOL_NEW[base]}). "
+                                "이용자에게 '빅데이터 Insight 커넥터에서 도구 목록 새로 고침(또는 다시 연결)을 하면 쓸 수 있다'고 알리고, "
+                                "지금 쓸 수 있는 Tool로 다시 부를 것."}
+                out = json.dumps(out, ensure_ascii=False, separators=(",", ":"))   # 다른 결과처럼 들여쓰기 없이(size_guard.to_text와 같은 모양)
+                meta = next(iter(tool_manager._tools.values())).fn_metadata
+                return meta.convert_result(out) if convert_result else out
+        token = CURRENT_TOOL.set(name)
+        try:
+            return await orig(name, arguments, *args, convert_result=convert_result, **kwargs)
+        finally:
+            CURRENT_TOOL.reset(token)
+
+    tool_manager.call_tool = call_tool
+
+
+try:
+    _install_tool_hooks(mcp._tool_manager)
+except Exception as _e:  # noqa: BLE001 — 실패해도 서비스는 그대로 돎(규칙 'tools' 조건만 안 걸림)
+    print("[tool_hooks] 설치 실패", repr(_e), flush=True)
 
 
 # 응답 길이 제한(0.5.2): 전송 길이가 size_guard.LIMIT을 넘으면 '무엇을 얼마로 줄여 다시 물을지' 안내로 바꿈.

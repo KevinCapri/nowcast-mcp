@@ -81,6 +81,8 @@ def back070(r):
 
 
 def core(tool, r):
+    if isinstance(r, list) and r and isinstance(r[0], dict):   # 0.8.x: 목록 결과가 글 하나로 옴 — 옛 기준(첫 항목)과 같게
+        r = r[0]
     if not isinstance(r, dict):
         return {"type": str(type(r))}
     r = back070(r)

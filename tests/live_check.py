@@ -22,6 +22,8 @@ from regression import CASES, core  # noqa: E402
 URL = os.environ.get("NOWCAST_URL", "https://nowcast-mcp.azurewebsites.net").rstrip("/") + "/mcp"
 BASE = HERE / "live_baseline.json"
 TOL = 0.3
+# 0.8.x 결과 틀: 결과 끝 '서비스 도구'는 Tool 정보가 바뀐 뒤 14일만 붙음(평소엔 get_metadata) — 빠져도 문제로 치지 않음
+GONE_OK = {"서비스 도구"}
 
 
 def call(name, args, tries=3):
@@ -71,7 +73,7 @@ def compare(base, now):
         if "예외" in n and "예외" not in b:
             bad.append(f"{k}: 예외 {n['예외'][:120]}")
             continue
-        gone = set(b.get("keys", [])) - set(n.get("keys", []))
+        gone = set(b.get("keys", [])) - set(n.get("keys", [])) - GONE_OK
         new = set(n.get("keys", [])) - set(b.get("keys", []))
         if gone:
             bad.append(f"{k}: 항목 사라짐 {sorted(gone)}")
