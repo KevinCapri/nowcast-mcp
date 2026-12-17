@@ -15,6 +15,7 @@ import os
 import re
 import time
 from collections import Counter, defaultdict
+from pathlib import Path
 from urllib.parse import parse_qs
 
 from starlette.requests import Request
@@ -36,6 +37,10 @@ TOOL_KO = {
     "web:view": "사이트 지역 조회", "web:fest": "사이트 축제 조회", "web:feedback": "사이트 의견 보내기",
 }
 
+
+# PlayMCP 개발자 콘솔 숫자(적용·누적 사용자 수) — 콘솔은 로그인해야 보여서 서버가 못 가져옴.
+# 운영자가 콘솔을 볼 때마다 한 줄씩 넣는 CSV(머리줄 date,applied,cumulative / date는 YYYY-MM-DD, 하루 여러 줄이면 마지막 줄)
+PLAYMCP_CSV = (Path("/home/data") if os.environ.get("WEBSITE_SITE_NAME") else Path(__file__).resolve().parent.parent / "data") / "playmcp_users.csv"
 
 COOKIE = "nc_admin"
 KEEP_DAYS = 30         # 로그인 유지 기간 — 화면을 열 때마다 이만큼 뒤로 미룸
@@ -101,6 +106,52 @@ def _bars(rows, width=170):
         out.append(f'<tr><td class="k">{_e(name)}</td><td><i style="width:{w}px"></i> {v:,}{b}</td></tr>')
     out.append("</table>")
     return "".join(out)
+
+
+def _playmcp_rows():
+    """playmcp_users.csv → [(날짜, 적용, 누적)] 날짜순, 하루 하나(그날 마지막 줄). 파일이 없거나 깨진 줄은 건너뜀."""
+    out = {}
+    try:
+        lines = PLAYMCP_CSV.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    for ln in lines[1:]:
+        p = [x.strip() for x in ln.split(",")]
+        if len(p) < 3:
+            continue
+        try:
+            out[dt.date.fromisoformat(p[0])] = (int(p[1]), int(p[2]))
+        except ValueError:
+            continue
+    return [(d, a, c) for d, (a, c) in sorted(out.items())]
+
+
+def _playmcp_chart(rows, start, end):
+    """기간(start~end) 안의 기록으로 선 둘(적용·누적) SVG. 가로축은 위 날짜별 막대와 같은 기간, 기록 안 한 날은 점 없이 건너뜀."""
+    rs = [r for r in rows if start <= r[0] <= end]
+    if not rs:
+        return '<p class="none">이 기간에 적은 기록 없음</p>'
+    W, H, L, R, T, B = 1000, 220, 44, 985, 14, 190
+    span = max((end - start).days, 1)
+    mx = max(c for _, _, c in rs) or 1
+    step = 10 ** max(len(str(mx)) - 1, 0)
+    top = ((mx + step - 1) // step) * step or 1
+    x = lambda d: L + (R - L) * (d - start).days / span
+    y = lambda v: B - (B - T) * v / top
+    g = []
+    for i in range(5):
+        v = top * i / 4
+        g.append(f'<line x1="{L}" x2="{R}" y1="{y(v):.1f}" y2="{y(v):.1f}" stroke="#e5e7eb"/>'
+                 f'<text x="{L-6}" y="{y(v)+4:.1f}" text-anchor="end" font-size="11" fill="#6b7280">{int(v):,}</text>')
+    gap = max(span // 6, 1)
+    for i in range(0, span + 1, gap):
+        d = start + dt.timedelta(days=i)
+        g.append(f'<text x="{x(d):.1f}" y="{B+18}" text-anchor="middle" font-size="11" fill="#6b7280">{d.month}/{d.day}</text>')
+    for k, col, name in ((1, "#93c5fd", "적용"), (2, "#2563eb", "누적")):
+        pts = " ".join(f"{x(r[0]):.1f},{y(r[k]):.1f}" for r in rs)
+        g.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.5" points="{pts}"/>')
+        g.extend(f'<circle cx="{x(r[0]):.1f}" cy="{y(r[k]):.1f}" r="3.5" fill="{col}"><title>{r[0].isoformat()} {name} {r[k]:,}</title></circle>' for r in rs)
+    return f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="PlayMCP 적용·누적 사용자 수">{"".join(g)}</svg>'
 
 
 def _page(days):
@@ -236,6 +287,10 @@ def _page(days):
 
     ok_rate = (sum(r[3] for r in mcp) / len(mcp) * 100) if mcp else 0
     avg_ms = int(sum(r[4] for r in mcp) / len(mcp)) if mcp else 0
+    pm_rows = _playmcp_rows()
+    pm_card = (f'<div class="c">PlayMCP 누적<b>{pm_rows[-1][2]:,}</b><span class="sub">적용 {pm_rows[-1][1]:,} · {pm_rows[-1][0].month:02d}-{pm_rows[-1][0].day:02d}</span></div>'
+               if pm_rows else "")
+    pm_chart = _playmcp_chart(pm_rows, start, today)
     sel = "".join(f'<a href="?days={d}"{" class=on" if d == days else ""}>{d}일</a>' for d in (7, 30, 90, 365))
     return f"""<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -246,7 +301,7 @@ body{{font-family:Pretendard,'Noto Sans KR',system-ui,sans-serif;background:#f5f
 h2{{font-size:16px;margin:0 0 12px}} .sub{{color:#6b7280;font-size:13px}}
 .sel a{{display:inline-block;padding:6px 12px;margin:10px 6px 4px 0;border:1px solid #d1d5db;border-radius:8px;color:#374151;text-decoration:none;font-size:14px}}
 .sel a.on{{background:#1e3a8a;color:#fff;border-color:#1e3a8a}}
-.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:14px 0}}
+.cards{{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}}
 .c{{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px}} .c b{{display:block;font-size:24px;margin-top:4px}}
 .card{{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:18px;margin:12px 0;overflow-x:auto}}
 .two{{display:grid;grid-template-columns:1fr 1fr;gap:12px}} @media(max-width:760px){{.two{{grid-template-columns:1fr}}}}
@@ -270,8 +325,10 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="c">MCP 평균 응답<b>{avg_ms:,}ms</b></div>
 <div class="c">사이트 조회<b>{len(web):,}</b></div>
 <div class="c">들어온 의견(전체)<b>{fb_total:,}</b></div>
+{pm_card}
 </div>
 <div class="card"><h2>{ttl} <span class="lg sub"><i style="background:#2563eb"></i>MCP 콜<i style="background:#93c5fd"></i>사이트 조회</span></h2>{''.join(day_html)}</div>
+<div class="card"><h2>PlayMCP 사용자 수 (콘솔 기록) <span class="lg sub"><i style="background:#2563eb"></i>누적<i style="background:#93c5fd"></i>적용</span></h2>{pm_chart}<p class="sub">PlayMCP 개발자 콘솔 숫자를 운영자가 볼 때 적은 것(그날 마지막 기록). 안 적은 날은 건너뜀, 적은 시각은 날마다 다름.</p></div>
 <div class="two">
 <div class="card"><h2>도구별 MCP 콜</h2>{_bars(tools)}{f'<p class="sub">외부 점검 호출(없는 도구 이름) {probes:,}건은 뺐습니다.</p>' if probes else ''}</div>
 <div class="card"><h2>어디서 왔나 (MCP)</h2>{_bars(clients)}<p class="sub">요청에 실린 앱 정보로 짐작한 이름. 2026-11-15 이전 기록은 '기록 전'.</p></div>
