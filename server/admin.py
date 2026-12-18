@@ -257,8 +257,8 @@ def _page(days):
     try:
         fc = feedback._con()
         fb = fc.execute("SELECT id, created, kind, region, period, tool, message, status, COALESCE(link,'') FROM feedback "
-                        "ORDER BY created DESC LIMIT 50").fetchall()
-        fb_total = fc.execute("SELECT COUNT(*) FROM feedback").fetchone()[0]
+                        "WHERE created>=? ORDER BY created DESC LIMIT 50", (since,)).fetchall()
+        fb_total = fc.execute("SELECT COUNT(*) FROM feedback WHERE created>=?", (since,)).fetchone()[0]
         fc.close()
     except Exception:
         fb, fb_total = [], 0
@@ -268,7 +268,7 @@ def _page(days):
                        f"<td>{_e(' '.join(x for x in (region, period) if x))}</td><td class='a'>{_e(msg)}"
                        + (f"<br><a href='{_e(link)}' rel='noopener noreferrer nofollow' target='_blank'>{_e(link)}</a>" if link else "")
                        + f"</td><td>{_e(status)}</td></tr>")
-    fb_html.append("</table>" if fb else '</table><p class="none">들어온 의견 없음</p>')
+    fb_html.append("</table>" if fb else '</table><p class="none">고른 기간에 들어온 의견 없음</p>')
 
     # 원자료 이상 자동 검사(pipeline/check_raw.py) 기록. 운영자 메일만 보내고 이용자 화면에는 붙이지 않음
     rc_html = ['<table class="list"><tr><th>처음 잡힌 날</th><th>지역</th><th>기간</th><th>방향</th><th>최대 차이</th></tr>']
@@ -324,7 +324,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="c">MCP 성공률<b>{ok_rate:.1f}%</b></div>
 <div class="c">MCP 평균 응답<b>{avg_ms:,}ms</b></div>
 <div class="c">사이트 조회<b>{len(web):,}</b></div>
-<div class="c">들어온 의견(전체)<b>{fb_total:,}</b></div>
+<div class="c">들어온 의견<b>{fb_total:,}</b></div>
 {pm_card}
 </div>
 <div class="card"><h2>{ttl} <span class="lg sub"><i style="background:#2563eb"></i>MCP 콜<i style="background:#93c5fd"></i>사이트 조회</span></h2>{''.join(day_html)}</div>
@@ -338,7 +338,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="card"><h2>최근 이용 30개(자동 점검 짐작 = 빈 입력으로 20초 안에 Tool 셋 이상)</h2>{''.join(ss_html)}</div>
 <div class="card"><h2>최근 MCP 호출 50건</h2>{''.join(rec_html)}</div>
 <div class="card"><h2>최근 사이트 조회 20건</h2>{rec_web}</div>
-<div class="card"><h2>들어온 의견 (최근 50건)</h2>{''.join(fb_html)}</div>
+<div class="card"><h2>들어온 의견 (고른 기간, 최근 50건까지)</h2>{''.join(fb_html)}</div>
 <div class="card"><h2>원자료 자동 검사 (최근 30건)</h2><p class="sub">한 지역만 몇 주째 크게 튀면 메일로 알림. 이용자 화면에는 붙지 않음. 원자료 문제로 확인되면 analysis.py SUSPECT에 넣어 PR.</p>{''.join(rc_html)}</div>
 </div></body></html>"""
 
