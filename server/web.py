@@ -342,7 +342,8 @@ async def api_status(request: Request):
         arr = dict(mart.live_for(_conn()).execute("SELECT name, arrived FROM source_arrived").fetchall())
     except Exception:
         arr = {}
-    return _json([{"자료": n, "단위": u, "최신": l, "들어온 날": arr.get(n) or f, "최근 실패": bool(x)} for n, u, l, f, x in rows])
+    # '마지막 확인'은 새 자료가 없어도 바뀜 — 받기가 멈췄는지 가르는 데 씀(get_data_status '마지막으로 확인한 시각'과 같은 값)
+    return _json([{"자료": n, "단위": u, "최신": l, "들어온 날": arr.get(n) or f, "마지막 확인": f, "최근 실패": bool(x)} for n, u, l, f, x in rows])
 
 
 async def api_version(request: Request):
