@@ -3,7 +3,8 @@
 - 나우캐스트: 매일 확인(파일 이름이 바뀌었을 때만 받으므로 가벼움)
 - 데이터랩(최근 3개월 다시 받기): 6일마다 / 날씨: 매일 오전 WEATHER_HOUR시 뒤에만
 - KOPIS: 매일, 새벽 정기 받기에서만(NIGHT_ONLY, 11-25 afterdate 방식)
-- KOSIS·공휴일·지역 연결표·전통시장 장날: 27일마다(KOSIS는 보도계획의 생활인구 공표일부터 새 달이 들어올 때까지 매일)
+- KOSIS·공휴일·지역 연결표·전통시장 장날: 27일마다(KOSIS는 보도계획의 생활인구 공표일부터 새 달이 들어올 때까지 매일,
+  지역 연결표는 새로 공표를 시작한 지역이 들어오면 바로)
 - 생활인구 공표일(국가데이터처 보도계획): 매일
 - 날짜가 아니라 '마지막 성공'을 기준으로 하므로, 서버가 꺼져 하루 건너뛰어도 다음 실행 때 따라잡는다.
 - 결과는 /home/data/update_status.json(단계별 마지막 시도·성공·오류)에 남고, 출력은 update.log에 쌓인다.
@@ -121,6 +122,22 @@ def lifepop_waiting():
         if str(latest or "") < f"{y}{q * 3:02d}":
             return True
     return False
+
+
+def new_lifepop_region():
+    """생활인구 표에 있는데 지역 연결표에 아직 안 이어진 지역이 있으면 True. 새로 공표를 시작한 지역은 연결표를
+    다시 만들 때(27일마다)까지 '미공표'로 보이므로, KOSIS를 받은 뒤 바로 다시 만든다. 표가 없거나 읽기 실패면 False."""
+    try:
+        con = sqlite3.connect(DB, timeout=30)
+        try:
+            have = {str(c) for c, in con.execute("SELECT DISTINCT C1 FROM kosis_life_pop")}
+            linked = {c for v, in con.execute("SELECT life_pop FROM region_map WHERE life_pop IS NOT NULL")
+                      for c in str(v).split(",")}
+        finally:
+            con.close()
+    except Exception:
+        return False
+    return bool(have - linked)
 
 
 def run_step(name, cmd, timeout, log):
@@ -337,9 +354,14 @@ def _main():
                     log.write(f"\n===== {now():%Y-%m-%d %H:%M} {name} 멈춤(PAUSE_STEPS) =====\n")
                     continue
                 if not args and "--all" not in sys.argv and not due(st, name, days):
-                    if not (name == "kosis" and due(st, name, 1) and lifepop_waiting()):
+                    if name == "kosis" and due(st, name, 1) and lifepop_waiting():
+                        why = "kosis 생활인구 공표일이 지나 매일 받기"
+                    # KOSIS를 받은 때에만(또는 지난번에 만들다 실패했으면) — 이름을 못 이은 지역이 있어도 날마다 되풀이하지 않게
+                    elif name == "region_map" and ("kosis" in ran_ok or (st.get(name) or {}).get("last_error")) and new_lifepop_region():
+                        why = "region_map 생활인구를 새로 공표한 지역이 있어 바로 다시 만듦"
+                    else:
                         continue
-                    log.write(f"\n===== {now():%Y-%m-%d %H:%M} kosis 생활인구 공표일이 지나 매일 받기 =====\n")
+                    log.write(f"\n===== {now():%Y-%m-%d %H:%M} {why} =====\n")
                 if not args and name in NIGHT_ONLY and now().hour not in NIGHT_HOURS:
                     log.write(f"\n===== {now():%Y-%m-%d %H:%M} {name} 건너뜀(새벽 정기 받기에서만) =====\n")
                     continue

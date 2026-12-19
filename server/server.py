@@ -1969,7 +1969,7 @@ def get_population(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
             r = {"지역": f"{sido} {sigungu}", "생활인구 추정": "못 함 — " + str(r["error"]),
                  **{k: v for k, v in r.items() if k != "error"}}
         r = {"공식 인구(공표 값, 추정 아님)": pop, **r}
-    hist = designation.history(sido, sigungu)          # 0.7.3: 지정 이력(공표가 없는 까닭까지 말하게)
+    hist = designation.history(sido, sigungu, safe.call("첫 공표 달", lifepop.first_month, db, sido, sigungu, default=""))          # 0.7.3: 지정 이력(공표가 없는 까닭까지 말하게)
     r["인구감소지역 지정"] = hist or ["인구감소지역·인구감소관심지역으로 지정된 적이 없어 생활인구가 공표되지 않아요."]
     if ym < designation.LIFEPOP_START:
         r["공표 시작"] = "생활인구 공표는 2024년 1월분부터라 그 전 달의 공표 값은 없어요."

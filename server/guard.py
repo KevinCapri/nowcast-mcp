@@ -111,6 +111,7 @@ def _db_path():
 
 _wlock = threading.Lock()
 _old_fixed = [False]
+_client_fixed = [False]
 
 
 def _con():
@@ -139,9 +140,26 @@ def _con():
         con.execute(f"UPDATE usage SET auto=0, cant=CASE WHEN ok=0 AND COALESCE(cant,'')='' THEN ? ELSE cant END "
                     f"WHERE auto=1 AND tool IN ({q})", (OLD_CANT, *sorted(OLD_TOOLS)))
         con.commit()
+    if not _client_fixed[0]:         # 지난 '기타' 기록도 남아 있는 이름표로 한 번 다시 나눔(이름표가 없는 기록은 그대로)
+        _client_fixed[0] = True
+        for (ua,) in con.execute("SELECT DISTINCT ua FROM usage WHERE client='기타' AND COALESCE(ua,'')!=''").fetchall():
+            name = client_name(ua)
+            if name != "기타":
+                con.execute("UPDATE usage SET client=? WHERE client='기타' AND ua=?", (name, ua))
+        con.commit()
     con.execute("CREATE TABLE IF NOT EXISTS slow(at TEXT, tool TEXT, args TEXT, ms INT, client TEXT, cold INT, "
                 "steps TEXT)")
     return con
+
+
+CHECK_CLIENT = "점검"          # 이름표에 점검·목록 수집이라고 스스로 밝힌 프로그램(MCP 목록 사이트 등) — 이용 집계에서 빼고 따로 셈
+PROGRAM_CLIENT = "프로그램"    # 프로그래밍 도구의 기본 이름표로 온 것(직접 만든 앱·AI 에이전트·자료 받기) — 이용으로 세되 이름을 나눔
+TEST_CLIENT = "자체 시험"       # 이 서비스가 돌리는 답변 시험 — 측정처럼 이용 집계에서 뺌
+NOT_USERS = (MONITOR_CLIENT, CHECK_CLIENT, TEST_CLIENT)
+# 점검 프로그램이 이름표(User-Agent)에 쓰는 말
+_CHECK = re.compile(r"bot\b|bot/|crawler|spider|probe|verif|collector|scout|scanner|catalog|mcp-index|agent2tool|toolhub")
+# 앱 이름 없이 프로그래밍 도구의 기본 이름표로 온 것
+_LIBS = ("python-urllib", "python-httpx", "python-requests", "go-http-client", "curl/", "wget/")
 
 
 def client_name(user_agent: str) -> str:
@@ -149,6 +167,12 @@ def client_name(user_agent: str) -> str:
     u = (user_agent or "").lower()
     if "insight-monitor" in u:
         return MONITOR_CLIENT
+    if "insight-answer-test" in u:
+        return TEST_CLIENT
+    if _CHECK.search(u):
+        return CHECK_CLIENT
+    if u.startswith(_LIBS):
+        return PROGRAM_CLIENT
     for key, name in (("claude", "Claude"), ("anthropic", "Claude"), ("openai", "ChatGPT"), ("chatgpt", "ChatGPT"),
                       ("playmcp", "PlayMCP"), ("kakao", "PlayMCP"), ("cursor", "Cursor"), ("gemini", "Gemini"),
                       ("google", "Gemini"), ("copilot", "Copilot"), ("vscode", "VS Code")):
@@ -252,15 +276,15 @@ UA_KEEP = 60
 
 
 def ua_part(user_agent: str, client: str) -> str:
-    """이용 기록에 남길 User-Agent 앞부분(운영 12-13): 이름을 못 붙인 '기타'만 앞 UA_KEEP자. 이름을 아는 곳은 남기지 않음."""
-    return (user_agent or "").strip()[:UA_KEEP] if client == "기타" else ""
+    """이용 기록에 남길 User-Agent 앞부분(운영 12-13): 이름을 못 붙인 '기타'와 '점검'·'프로그램'만 앞 UA_KEEP자. 이름을 아는 곳은 남기지 않음."""
+    return (user_agent or "").strip()[:UA_KEEP] if client in ("기타", CHECK_CLIENT, PROGRAM_CLIENT) else ""
 
 
 def record(calls, ok, ms, client="", steps=None, session="", meta="", ua=""):
     if not calls:
         return
     cold = int(time.time() - _reloaded[0] < COLD_SEC + ms / 1000)
-    slow = ms >= SLOW_MS and client != MONITOR_CLIENT
+    slow = ms >= SLOW_MS and client not in (MONITOR_CLIENT, TEST_CLIENT)
     cant = str((steps or {}).get("cant", ""))[:40]
 
     def run():
@@ -382,21 +406,22 @@ def session_list(rows):
 
 def usage_summary(since):
     """/api/perf용(2026-11-21): 이용 집계 요약 — MCP 도구별 콜·실패·평균 ms와 연결한 곳별 콜·실패.
-    측정 요청(client '측정')과 사이트 조회(web:)는 뺀다. 지역·입력값·의견은 담지 않는다(관리 화면에만)."""
+    이용자가 아닌 것(NOT_USERS: 측정·점검·자체 시험)과 사이트 조회(web:)는 뺀다.
+    점검은 'checkers'에 날짜·이름표 첫 낱말마다 콜·실패로 따로 준다. 지역·입력값·의견은 담지 않는다(관리 화면에만)."""
     con = _con()
     try:
-        cond = "at>=? AND COALESCE(client,'')!=? AND tool NOT LIKE 'web:%' AND COALESCE(auto,0)=0"   # 0.7.6: 자동 점검 뺌
+        cond = "at>=? AND COALESCE(client,'') NOT IN (?,?,?) AND tool NOT LIKE 'web:%' AND COALESCE(auto,0)=0"   # 0.7.6: 자동 점검 뺌
         tools = [dict(zip(("tool", "calls", "fail", "avg_ms"), r)) for r in con.execute(
             f"SELECT tool, COUNT(*), COUNT(*)-SUM(ok), CAST(AVG(ms) AS INT) FROM usage WHERE {cond} "
-            "GROUP BY tool ORDER BY 2 DESC", (since, MONITOR_CLIENT))]
+            "GROUP BY tool ORDER BY 2 DESC", (since, *NOT_USERS))]
         clients = [dict(zip(("client", "calls", "fail"), r)) for r in con.execute(
             f"SELECT COALESCE(NULLIF(client,''),'기록 전'), COUNT(*), COUNT(*)-SUM(ok) FROM usage WHERE {cond} "
-            "GROUP BY 1 ORDER BY 2 DESC", (since, MONITOR_CLIENT))]
+            "GROUP BY 1 ORDER BY 2 DESC", (since, *NOT_USERS))]
         # 0.6.5 ④: 못 한 응답(최근 7일) — 이유별 횟수와 지역(입력값의 sido·sigungu만). 같은 이유 3번 넘으면 B.Box로(예약 작업)
         since7 = max(since, (dt.datetime.now(KST) - dt.timedelta(days=7)).isoformat())
         cant = {}
         for reason, tool, args in con.execute(
-                f"SELECT cant, tool, args FROM usage WHERE {cond} AND COALESCE(cant,'')!=''", (since7, MONITOR_CLIENT)):
+                f"SELECT cant, tool, args FROM usage WHERE {cond} AND COALESCE(cant,'')!=''", (since7, *NOT_USERS)):
             c = cant.setdefault(reason, {"reason": reason, "calls": 0, "tools": {}, "regions": {}})
             c["calls"] += 1
             c["tools"][tool] = c["tools"].get(tool, 0) + 1
@@ -410,18 +435,23 @@ def usage_summary(since):
         # 0.7.0: 아침 브리핑용 지난 24시간(11-26) — 이용 건수와 이용 수(세션 번호가 있는 것만 셈, 없으면 0)
         since24 = (dt.datetime.now(KST) - dt.timedelta(hours=24)).isoformat()
         c24, s24 = con.execute(f"SELECT COUNT(*), COUNT(DISTINCT NULLIF(session,'')) FROM usage WHERE {cond}",
-                               (since24, MONITOR_CLIENT)).fetchone()
+                               (since24, *NOT_USERS)).fetchone()
         daily = daily_usage(con.execute(f"SELECT at, COALESCE(NULLIF(client,''),'기록 전'), COALESCE(session,''), "
                                         f"COALESCE(args,'') FROM usage WHERE {cond} ORDER BY at",
-                                        (since, MONITOR_CLIENT)).fetchall())
+                                        (since, *NOT_USERS)).fetchall())
         # 0.7.6: 뺀 자동 점검(날짜별·연결한 곳별 콜) — 브리핑 특이사항 '자동 점검 ○번'용
         auto = [dict(zip(("date", "client", "calls"), r)) for r in con.execute(
             "SELECT substr(at,1,10), COALESCE(NULLIF(client,''),'기록 전'), COUNT(*) FROM usage "
             "WHERE at>=? AND COALESCE(auto,0)=1 GROUP BY 1, 2 ORDER BY 1", (since,))]
+        chk = collections.Counter(); bad = collections.Counter()
+        for at, ua, ok in con.execute("SELECT at, COALESCE(ua,''), ok FROM usage WHERE at>=? AND client=?", (since, CHECK_CLIENT)):
+            k = (at[:10], (ua.split() or ["이름표 없음"])[0])
+            chk[k] += 1; bad[k] += not ok
+        checkers = [{"date": d, "name": n, "calls": chk[(d, n)], "fail": bad[(d, n)]} for d, n in sorted(chk)]
         sessions = session_list(con.execute(f"SELECT at, COALESCE(NULLIF(client,''),'기록 전'), COALESCE(session,''), "
                                             f"COALESCE(args,''), tool FROM usage WHERE {cond} ORDER BY at",
-                                            (since7, MONITOR_CLIENT)).fetchall())
-        return {"since": since, "tools": tools, "clients": clients, "auto": auto,
+                                            (since7, *NOT_USERS)).fetchall())
+        return {"since": since, "tools": tools, "clients": clients, "auto": auto, "checkers": checkers,
                 "sessions_since": since7, "sessions": sessions,
                 "cant_since": since7, "cant": sorted(cant.values(), key=lambda x: -x["calls"]),
                 "last24": {"since": since24, "calls": c24, "sessions": s24},
@@ -436,10 +466,10 @@ if __name__ == "__main__":      # 운영자용 요약
     con = _con()
     since = (dt.datetime.now(KST) - dt.timedelta(days=days)).isoformat()
     print(f"최근 {days}일 도구별 호출(성공/전체, 평균 ms)")
-    for row in con.execute("SELECT tool, SUM(ok), COUNT(*), CAST(AVG(ms) AS INT) FROM usage WHERE at>=? AND client!=? "
-                           "GROUP BY tool ORDER BY 3 DESC", (since, MONITOR_CLIENT)):
+    for row in con.execute("SELECT tool, SUM(ok), COUNT(*), CAST(AVG(ms) AS INT) FROM usage WHERE at>=? AND client NOT IN (?,?,?) "
+                           "GROUP BY tool ORDER BY 3 DESC", (since, *NOT_USERS)):
         print(" ", *row)
     print("많이 물은 입력값 상위 15")
-    for row in con.execute("SELECT args, COUNT(*) FROM usage WHERE at>=? AND client!=? GROUP BY args ORDER BY 2 DESC "
-                           "LIMIT 15", (since, MONITOR_CLIENT)):
+    for row in con.execute("SELECT args, COUNT(*) FROM usage WHERE at>=? AND client NOT IN (?,?,?) GROUP BY args ORDER BY 2 DESC "
+                           "LIMIT 15", (since, *NOT_USERS)):
         print(" ", row[1], row[0][:150])
