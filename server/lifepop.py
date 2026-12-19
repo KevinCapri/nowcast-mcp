@@ -19,6 +19,7 @@ import feedback
 import kst
 
 ERR_HALF = 0.053      # 전국 과거 오차 중앙값. 지역 자체 채점 건수가 모자랄 때만 씀
+MIN_MONTHS = 6        # 이 지역 비율을 정하려면 공표된 달이 이만큼 있어야 함
 MIN_BACKTEST = 6      # 지역별 범위를 쓰려면 되짚어 본 달이 이만큼 있어야 함
 
 
@@ -217,7 +218,7 @@ def estimate(db, sido, sigungu, ym, force=False):
     def predict(target, known):
         """known(공표된 달 목록, 오름차순)만 보고 target 달의 비율을 정한다."""
         recent = [rs[m] for m in known[-12:] if rs.get(m) is not None]
-        if len(recent) < 6:
+        if len(recent) < MIN_MONTHS:
             return None, None
         r12 = mean(recent)
         ly = _prev(target, 12)
@@ -229,6 +230,8 @@ def estimate(db, sido, sigungu, ym, force=False):
 
     r_est, how = predict(ym, pub)
     if r_est is None:
+        if live and len(live) < MIN_MONTHS and not force:
+            return _just_started(estimate_unpublished(db, sido, sigungu, ym), min(live), len(live), ym, db)
         return feedback.cant({"error": "공표된 달이 부족해 비율을 정할 수 없다."}, "공표 달 부족")
 
     # 이 지역 자체 채점: 공표된 각 달을 그 전 달까지만 보고 추정했을 때의 체류인구 오차(로그)
@@ -295,6 +298,33 @@ def estimate(db, sido, sigungu, ym, force=False):
             # 0.7.0 C10 '집' 기준 줄은 0.7.1에서 '답할 때 지킬 것'(server.RULES lifepop)으로 옮김
         ],
     }
+
+
+def first_month(db, sido, sigungu):
+    """생활인구가 공표된 첫 달 'YYYYMM'. 공표되지 않은 지역이면 빈 글."""
+    codes = _codes(db, sido, sigungu, "life_pop")
+    return min(_by_period(db, "kosis_life_pop", codes, "AND ITM_ID='T001'"), default="") if codes else ""
+
+
+def _started_text(first, n):
+    return f"이 지역은 생활인구가 {first[:4]}년 {int(first[4:])}월분부터 공표되어, 아직 {n}개월치뿐이다."
+
+
+def _just_started(r, first, n, ym, db):
+    """공표를 막 시작한 지역(공표된 달이 MIN_MONTHS보다 적음): 이 지역 비율을 못 정하므로, 달이 쌓일 때까지 미공표 지역 방법의
+    결과를 쓰고 '공표되지 않은 지역'이라는 말만 사실에 맞게 바꾼다(숫자·범위는 그대로)."""
+    if "공표" not in r:                      # 나우캐스트 주가 모자라는 등 그 달을 아예 못 내는 경우
+        return r
+    out = {**r, "공표": _started_text(first, n)}
+    if "주의" not in r:                      # 통근이 많아 추정하지 않는 지역
+        return out
+    out["등급"] = "공표를 막 시작한 지역(다른 지역에서 배운 공식)"
+    out["이 달 생활인구 공표"] = release_info(ym, db) if ym >= first else {"공표": "이 지역의 공표가 시작되기 전 달이라 공표 값이 없음"}
+    out["보고서용 표기 예"] = r["보고서용 표기 예"].replace(
+        "공표되지 않는 지역, 다른 지역에서 배운 공식으로 계산해 맞았는지 확인할 수 없는 추정", "공표를 막 시작한 지역, 다른 지역에서 배운 공식으로 계산한 추정")
+    out["주의"] = ["공표를 막 시작한 지역의 비공식 참고 추정치다. 공표된 달이 적어 이 지역에서 얼마나 맞는지는 아직 알 수 없다."
+                 if x.startswith("생활인구가 공표되지 않는 지역의") else x for x in r["주의"]]
+    return out
 
 
 # ---------- 등급 B: 생활인구가 공표되지 않은 지역 ----------
@@ -643,7 +673,10 @@ def estimate_range(db, sido, sigungu, a, b, with_estimate=False):
     """a–b('YYYYMM') 여러 달을 한 번에. 공통 안내는 맨 위 한 번, 달마다 짧은 줄 하나(왼쪽 공표 값, 오른쪽 추정 범위)."""
     months = months_between(a, b)
     head = {"지역": f"{sido} {sigungu}", "기간": f"{_dash(a)} – {_dash(b)}({len(months)}개월)"}
-    published = bool(_codes(db, sido, sigungu, "life_pop"))
+    codes = _codes(db, sido, sigungu, "life_pop")
+    live = _by_period(db, "kosis_life_pop", codes, "AND ITM_ID='T001'") if codes else {}
+    started = _started_text(min(live), len(live)) if live and len(live) < MIN_MONTHS else ""    # 공표를 막 시작한 지역
+    published = bool(codes) and not started
     lines, notes, basis, how, methods = [], [], set(), set(), {}
     for ym in months:
         r = estimate(db, sido, sigungu, ym)
@@ -671,8 +704,13 @@ def estimate_range(db, sido, sigungu, a, b, with_estimate=False):
                 notes.extend(n for n in r["주의"] if "연휴가 많은 달" not in n and n not in notes)
             else:
                 line["쓴 방법"] = r["쓴 방법"]
+                if started and ym >= min(live):
+                    line["공표 예정"] = _when(r["이 달 생활인구 공표"])
                 methods.setdefault(r["쓴 방법"], r)
                 notes.extend(n for n in r["주의"] if n not in notes)
+        elif started and str(r.get("추정", "")).startswith("하지 않음"):      # 공표된 달이 섞여 있어 달마다 적음
+            line["추정"] = r["추정"]
+            notes.extend(x for x in [r["이유"]] if x not in notes)
         elif not published and str(r.get("추정", "")).startswith("하지 않음"):
             # 등급 C·통근 자료 없음: 달마다 같으므로 한 번만 돌려줌(의견 보내기 줄 포함)
             return {**{k: v for k, v in r.items() if k != "달"}, "기간": head["기간"]}
@@ -689,8 +727,10 @@ def estimate_range(db, sido, sigungu, a, b, with_estimate=False):
         if basis:
             out["범위를 정한 근거"] = sorted(basis)
     else:
-        out["공표"] = "이 지역은 아직 생활인구가 공표되지 않았다(까닭은 '인구감소지역 지정' 칸)."
-        out["등급"] = "B(미공표 지역, 다른 지역에서 배운 공식)"
+        out["공표"] = started or "이 지역은 아직 생활인구가 공표되지 않았다(까닭은 '인구감소지역 지정' 칸)."
+        out["등급"] = ("공표를 막 시작한 지역" + ("(다른 지역에서 배운 공식)" if methods else "")) if started else \
+            "B(미공표 지역, 다른 지역에서 배운 공식)"
+    if methods or not (published or started):
         out["맞혀 본 결과"] = [
             f"{m}: 생활인구가 공표된 지역 {_n_regions(F)}곳을 같은 방법으로 하나씩 빼고 맞혀 보니, "
             f"둘 중 한 번은 바깥에서 와 머문 사람(체류인구) 몫이 ±{_pct_from(F)}% 안이었어요."
