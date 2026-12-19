@@ -38,6 +38,10 @@ jobs:
         run: python tests/test_error_result.py
       - name: 결과 틀 규칙 붙음 검사(규칙마다 칸 이름·표지가 대표 결과에 나오는지)
         run: python tests/test_rule_keys.py
+      - name: 안내 상자(주의·출처) 시험
+        run: python tests/test_notice_box.py
+      - name: 날씨 줄·인용 출처 문구 시험
+        run: python tests/test_wording_083.py
       - name: 범위 밖 입력 안내 시험
         run: python tests/test_input_guard.py
       - name: 최신 주차 캐시 시험

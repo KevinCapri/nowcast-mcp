@@ -539,8 +539,14 @@ def weather_days(db, stn, a, b):
         if lo is None or hi is None:
             continue
         t = f"{round(lo)}–{round(hi)}℃"
+        kind = "비·눈" if (lo + hi) / 2 < 3 else "비"
         if rn is not None and rn >= 1:
-            t += f", {'비·눈' if (lo + hi) / 2 < 3 else '비'} {round(rn)}mm"
+            t += f", {kind} {round(rn)}mm"
+        elif rn:
+            t += f", {kind} {rn:g}mm(1mm 안 됨)"
+        elif rn is not None and not sd:
+            # 원자료가 '안 온 날'과 '관측 빠짐'을 같은 값(-9)으로 줘서 가를 수 없음 → '안 옴'이 아니라 '기록 없음'
+            t += f", {kind} 기록 없음"
         if sd is not None and sd > 0:
             t += f", 눈 쌓임 {round(sd, 1)}cm"
         if sun:
