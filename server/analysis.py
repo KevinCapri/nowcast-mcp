@@ -161,6 +161,11 @@ def _stage(verdict):
     return STAGE_WORDS["평소"] if verdict == "평소 수준" else None
 
 
+def times(p):
+    """+100% 넘게 늘었을 때 %가 몇 배인지 함께 적음(+118%를 '1.18배'로 잘못 바꿔 말하는 일을 막음). 그 밖은 빈 글."""
+    return f"(평소의 약 {1 + p / 100:.1f}배)" if p is not None and p >= 100 else ""
+
+
 def _topic(name):
     """이름 뒤 '은/는'."""
     c = name[-1]
@@ -175,7 +180,7 @@ def speak(J, place, when):
     if not stage:
         return None
     p, f, s = _pct(J["dev"]), _pct(J["final"]), _pct(J["s"])
-    first = (f"{_topic(place)} {when} 외부 유입이 평소보다 {abs(round(p))}% {'늘었' if p > 0 else '줄었'}습니다."
+    first = (f"{_topic(place)} {when} 외부 유입이 평소보다 {abs(round(p))}%{times(p)} {'늘었' if p > 0 else '줄었'}습니다."
              if abs(p) >= 0.5 else f"{_topic(place)} {when} 외부 유입이 평소와 거의 같았습니다({p:+.1f}%).")
     lines = [first]
     if f is not None and abs(f - p) >= SAME_PCT:
@@ -211,9 +216,9 @@ def speak_short(w):
     if f is None or abs(f - p) < SAME_PCT:
         if abs(p) < 0.5:
             return f"평소와 거의 같아, {stage}"
-        return f"평소보다 {abs(round(p))}% {'늘어' if p > 0 else '줄어'}, {stage}"
+        return f"평소보다 {abs(round(p))}%{times(p)} {'늘어' if p > 0 else '줄어'}, {stage}"
     head = (f"평소와 거의 같았지만" if abs(p) < 0.5
-            else f"평소보다 {abs(round(p))}% {'늘었' if p > 0 else '줄었'}지만")
+            else f"평소보다 {abs(round(p))}%{times(p)} {'늘었' if p > 0 else '줄었'}지만")
     if w.get("hol_adj") is not None:
         h = _pct(w["hol_adj"])
         who = f"공휴일 낀 주에 보통 {'늘어나는' if h > 0 else '줄어드는'} 몫을 빼면"
