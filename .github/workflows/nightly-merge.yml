@@ -1,6 +1,7 @@
 # 밤 배포: '오늘 밤 배포' 표시가 붙은 PR을 검사 통과 시 Merge하고 배포를 시작한다.
 # 21:00 배포, 한국 시간. GitHub 예약은 한 시간 넘게 늦게 돌 수 있어 19:30에 걸고,
 # 21:00 전에 시작하면 21:00까지 기다렸다가 Merge한다(21:00 전에는 나가지 않음).
+# 예약으로 돈 실행은 19:30~21:30에 시작했을 때만 배포한다(몇 시간 늦게 돌면 새벽에 배포되는 일을 막음).
 # 고침 배포는 예약 없이 손으로 돌린다(Run workflow — 기다리지 않고 바로 Merge).
 # 멈추려면 PR에서 표시를 떼면 된다.
 name: 밤 배포 (자동 Merge)
@@ -31,16 +32,21 @@ jobs:
       - name: 21:00(한국 시간)까지 기다림
         if: github.event_name == 'schedule'
         run: |
+          hm=$((10#$(TZ=Asia/Seoul date +%H%M)))
+          if [ "$hm" -lt 1930 ] || [ "$hm" -gt 2130 ]; then
+            echo "::warning::예약이 19:30~21:30 밖에 시작함 — 배포하지 않고 끝냄(표시는 그대로 둠)"
+            echo "late=1" >> "$GITHUB_ENV"; exit 0
+          fi
           now=$(date +%s)
           target=$(TZ=Asia/Seoul date -d 'today 21:00' +%s)
-          # 자정 넘어 시작하면 'today'가 다음 날이 되니, 3시간 넘게 남았으면 기다리지 않음
-          if [ "$now" -lt "$target" ] && [ $(( target - now )) -le 10800 ]; then
+          if [ "$now" -lt "$target" ]; then
             echo "$(( (target - now) / 60 ))분 기다림"
             sleep $(( target - now ))
           else
             echo "21:00 지남 — 바로 진행"
           fi
       - name: 표시 붙은 PR Merge
+        if: env.late != '1'
         run: |
           prs=$(gh pr list -R "$REPO" --label "$LABEL" --state open --base main --json number --jq '.[].number' | sort -n)
           if [ -z "$prs" ]; then echo "배포할 PR 없음"; exit 0; fi
