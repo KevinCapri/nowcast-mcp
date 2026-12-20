@@ -23,6 +23,7 @@ import regioncal
 import bigevents
 import feedback
 import festival
+import sunrise
 import facility
 import tourism
 import daily
@@ -93,7 +94,7 @@ live = _ThreadDB(DB)                  # 날씨·자료 현황처럼 만들기 �
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.8.3"
+VERSION = "0.8.4"
 TOOLS_CHANGED = "2026-12-19"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
@@ -2016,6 +2017,8 @@ def forecast_period(sido: Sido, sigungu: Sigungu,
         if "error" in p:
             return {"error": p["error"]}
     if festival_name or not p:
+        if sunrise.asked(sido, sigungu, festival_name):
+            return _sunrise_next(sido, sigungu, festival_name)
         st, en = (p["시작"].isoformat(), p["끝"].isoformat()) if p else ("", "")
         sido, sigungu, moved = _festival_place(sido, sigungu, festival_name)
         r = festival.forecast(db, sido, sigungu, festival_name, st, en)
@@ -2036,6 +2039,58 @@ def forecast_period(sido: Sido, sigungu: Sigungu,
     if "error" not in r and len(p["주차"]) > 1:
         r = {**r, "주의": [f"'{p['이름']}' 기간이 여러 주라 {analysis.date_ko(wo)}(그날이 든 주)로 대표해 견줬다."] + r.get("주의", [])}
     return r
+
+
+def _sunrise_past(sido, sigungu, name, period):
+    """지난 해돋이: 새해 첫날 앞뒤 이틀의 날짜별 외지인 + 지난 새해 첫날들(0.8.4)."""
+    p = None
+    if period:
+        p = _period(period if not period.strip().isdigit() else f"{period.strip()}-01-01~{period.strip()}-12-31")
+        if "error" in p:
+            return {"error": p["error"]}
+    sido, sigungu, moved = sunrise.place(sido, sigungu, name)
+    day = sunrise.past_day(p, kst.today())
+    if day is None:
+        return {"error": "해돋이는 12월 31일–1월 1일로 본다. 물은 기간에 그 날이 없으니 period를 비우거나 연도로 다시 부를 것."}
+    if day > kst.today():
+        return {"error": "아직 오지 않은 새해 첫날이다. 앞날은 forecast_period에 같은 이름으로."}
+    a, when = sunrise.span(day)
+    D = get_datalab_daily(sido, sigungu, a.isoformat(), day.isoformat(), "외지인")
+    rows = safe.call("지난 새해 첫날", sunrise.days, db, sido, sigungu, day, default=[]) or []
+    if "error" in D and not rows:
+        return D
+    if "error" in D:                     # 새해 첫날은 지났는데 자료가 아직 없을 때: 자료가 있는 마지막 새해 첫날로
+        day = dt.date.fromisoformat(rows[0]["날짜"][:10])
+        a, when2 = sunrise.span(day)
+        D = get_datalab_daily(sido, sigungu, a.isoformat(), day.isoformat(), "외지인")
+        if "error" in D:
+            return D
+        when = f"{when}은 아직 자료가 없어, 자료가 있는 가장 최근 새해 첫날 {when2}"
+    return {"물음을 본 방식": f"해돋이는 축제 회차가 아니라 새해 첫날로 보았다: {when}. 이 날짜로 봤다고 첫 문장에 밝힐 것.",
+            **({"지역 안내": moved} if moved else {}), **D,
+            **({sunrise.ROWS_KEY: rows, "해마다 읽는 법": sunrise.ROWS_HOW} if len(rows) > 1 else {}),
+            "행사 안내": sunrise.events(sido, sigungu, day), "주의": [sunrise.WHOLE] + D.get("주의", [])}
+
+
+def _sunrise_next(sido, sigungu, name):
+    """다가올 해돋이: 숫자 예측 없이 지난 새해 첫날들과 지난 해들 같은 주(0.8.4)."""
+    import codes
+    sido, sigungu, moved = sunrise.place(sido, sigungu, name)
+    day = sunrise.next_day(kst.today())
+    _, when = sunrise.span(day)
+    r = _compare_same_week(sido, sigungu, codes.week_order(day), 2)
+    if "error" in r:
+        return r
+    rows = safe.call("지난 새해 첫날", sunrise.days, db, sido, sigungu, dt.date(day.year - 1, 1, 1), default=[]) or []
+    tips = [x.replace("(축제 주는 forecast_period에 축제 이름으로)", "") for x in r.get("앞날 참고", [])]
+    out = {"물음을 본 방식": f"해돋이는 축제 회차가 아니라 새해 첫날로 보았다: {when}. 이 날짜로 봤다고 첫 문장에 밝힐 것.",
+           **({"지역 안내": moved} if moved else {}), **({"외지인이란": OUTSIDER_MEANING, sunrise.ROWS_KEY: rows, "해마다 읽는 법": sunrise.ROWS_HOW} if rows else {}),
+           **r, "주의": [sunrise.WHOLE] + r.get("주의", [])}
+    if tips:
+        out["앞날 참고"] = ["'붐빌까?'에는 '지난 새해 첫날'의 날짜별 값부터 말하고, 그다음 같은 주 판정을 말할 것."] * bool(rows) + tips
+    if rows:
+        out["답 끝에 적을 출처"] = _source_box("한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정) / " + SOURCE.removeprefix("출처: "), True, True)
+    return out
 
 
 def _market_rows():
@@ -2447,6 +2502,8 @@ def check_festival_visitors(sido: Sido, sigungu: Sigungu,
     - 명절·경기·공연 날은 analyze_period, 다가올 회차는 forecast_period."""
     import kst
     today = kst.today()
+    if sunrise.asked(sido, sigungu, festival_name):
+        return _sunrise_past(sido, sigungu, festival_name, period)
     sido, sigungu, moved = _festival_place(sido, sigungu, festival_name)
     p = None
     if period:
