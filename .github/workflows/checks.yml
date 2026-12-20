@@ -54,6 +54,8 @@ jobs:
         run: python tests/test_lifepop_065.py
       - name: 생활인구 여러 달 한 번에 시험(0.6.6)
         run: python tests/test_lifepop_range.py
+      - name: 생활인구를 새로 공표한 지역 시험
+        run: python tests/test_new_lifepop_region.py
       - name: 생활인구 공표일(보도계획) 시험
         run: python tests/test_release_plan.py
       - name: 전통시장 장날 자료(API) 시험
@@ -70,6 +72,8 @@ jobs:
         run: python tests/test_usage_daily.py
       - name: 옛 Tool 이름 호출을 이용자 실패로 셈(자동 점검 아님)
         run: python tests/test_old_tool_names.py
+      - name: 점검 프로그램을 이용과 나눠 세기 시험
+        run: python tests/test_checkers.py
       - name: 이용 목록(시작·끝 시각·자동 점검 짐작)
         run: python tests/test_session_list.py
       - name: 인구감소지역 지정 이력(0.7.3 기간별 목록)

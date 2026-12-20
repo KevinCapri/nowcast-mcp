@@ -75,8 +75,8 @@ def _ko(d):
     return f"{y}년 {int(m)}월 {int(dd)}일"
 
 
-def history(sido, sigungu):
-    """그 지역의 지정 이력 문장들(없으면 빈 목록). estimate_life_pop의 '인구감소지역 지정' 칸."""
+def history(sido, sigungu, first=""):
+    """그 지역의 지정 이력 문장들(없으면 빈 목록). first: 생활인구가 공표된 첫 달 'YYYYMM'(아직 없으면 빈 글). estimate_life_pop의 '인구감소지역 지정' 칸."""
     key = analysis.canon(sido, sigungu)
     same = INCHEON if key in INCHEON else {key}     # 옛 인천 동구와 제물포구만 이어 봄(옛 중구는 지정된 적 없음)
     mine = [(s, kind, plus) for k, kind, plus, s, e in rows() if k in same]
@@ -101,7 +101,9 @@ def history(sido, sigungu):
         elif kind == "감소":
             out.append("2026년 10월 7일 재지정에서 인구감소지역(기준상 89곳)으로 새로 들어왔어요.")
         else:
-            out.append("2026년 10월 7일 인구감소관심지역으로 새로 지정됐어요. 생활인구는 앞으로 국가데이터처 공표에 들어갈 예정이에요.")
+            out.append("2026년 10월 7일 인구감소관심지역으로 새로 지정됐어요. " + (
+                f"생활인구는 {first[:4]}년 {int(first[4:])}월분부터 공표돼요." if first else
+                "생활인구는 앞으로 국가데이터처 공표에 들어갈 예정이에요."))
     if key in INCHEON:
         out.append("2026년 7월 1일 인천 구 개편으로 옛 동구가 제물포구(옛 중구 내륙 포함)가 되어, 개편 앞뒤 값은 범위가 달라 바로 견주지 않아요.")
     return out

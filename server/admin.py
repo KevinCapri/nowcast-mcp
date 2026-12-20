@@ -126,6 +126,21 @@ def _playmcp_rows():
     return [(d, a, c) for d, (a, c) in sorted(out.items())]
 
 
+# 그래프를 누르면 그날 수치를 그래프 위 한 줄로(태블릿·휴대폰은 마우스를 올릴 수 없음). 처음엔 가장 최근 날을 보여 준다.
+TAP_JS = """<script>
+document.querySelectorAll('.tap').forEach(function (card) {
+  var line = card.querySelector('.say'), items = card.querySelectorAll('[data-say]');
+  if (!line || !items.length) return;
+  function pick(el) {
+    items.forEach(function (x) { x.classList.toggle('on', x === el); });
+    line.textContent = el.getAttribute('data-say');
+  }
+  items.forEach(function (el) { el.addEventListener('click', function () { pick(el); }); });
+  pick(items[items.length - 1]);
+});
+</script>"""
+
+
 def _playmcp_chart(rows, start, end):
     """기간(start~end) 안의 기록으로 선 둘(적용·누적) SVG. 가로축은 위 날짜별 막대와 같은 기간, 기록 안 한 날은 점 없이 건너뜀."""
     rs = [r for r in rows if start <= r[0] <= end]
@@ -151,7 +166,16 @@ def _playmcp_chart(rows, start, end):
         pts = " ".join(f"{x(r[0]):.1f},{y(r[k]):.1f}" for r in rs)
         g.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.5" points="{pts}"/>')
         g.extend(f'<circle cx="{x(r[0]):.1f}" cy="{y(r[k]):.1f}" r="3.5" fill="{col}"><title>{r[0].isoformat()} {name} {r[k]:,}</title></circle>' for r in rs)
-    return f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="PlayMCP 적용·누적 사용자 수">{"".join(g)}</svg>'
+    # 누르는 자리: 기록한 날마다 세로 띠(옆 기록과의 한가운데까지) — 점을 정확히 누르지 않아도 그날 값이 나오게
+    xs = [x(r[0]) for r in rs]
+    for i, r in enumerate(rs):
+        a = (xs[i - 1] + xs[i]) / 2 if i else L
+        b = (xs[i] + xs[i + 1]) / 2 if i + 1 < len(rs) else R + 15
+        g.append(f'<g class="hit" data-say="{r[0].month}월 {r[0].day}일 · 적용 {r[1]:,} · 누적 {r[2]:,}">'
+                 f'<title>{r[0].isoformat()} 적용 {r[1]:,} · 누적 {r[2]:,}</title>'
+                 f'<line x1="{xs[i]:.1f}" x2="{xs[i]:.1f}" y1="{T}" y2="{B}"/>'
+                 f'<rect x="{a:.1f}" y="0" width="{max(b - a, 1):.1f}" height="{H}"/></g>')
+    return f'<p class="say" aria-live="polite"></p><svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="PlayMCP 적용·누적 사용자 수">{"".join(g)}</svg>'
 
 
 def _page(days):
@@ -160,6 +184,9 @@ def _page(days):
     rows = con.execute("SELECT at, tool, args, ok, ms, COALESCE(client,''), COALESCE(session,''), COALESCE(cant,''), COALESCE(ua,'') FROM usage WHERE at>=? "
                        "AND COALESCE(client,'')!='측정' ORDER BY at", (since,)).fetchall()
     con.close()
+    # 점검 프로그램은 이용 숫자에서 빼고 아래 칸에 따로
+    chk = [r for r in rows if r[5] == guard.CHECK_CLIENT]
+    rows = [r for r in rows if r[5] not in guard.NOT_USERS]
     allmcp = [r for r in rows if not r[1].startswith("web:")]
     mcp = [r for r in allmcp if r[1] in TOOL_KO]          # 실제 도구 호출만
     probes = len(allmcp) - len(mcp)                        # 없는 도구 이름으로 온 호출(레지스트리·검사기의 점검)
@@ -193,7 +220,7 @@ def _page(days):
             k = agg[key(dd)]; k[0] += a; k[1] += b
     mx = max([sum(v) for v in agg.values()] or [1]) or 1
     ttl = {"일": "날짜별", "주": "주별", "월": "달별"}[unit]
-    day_html = ['<div class="days">']
+    day_html = ['<p class="say" aria-live="polite"></p><div class="days">']
     for k in buckets:
         a, b = agg.get(k, [0, 0])
         ha, hb = int(120 * a / mx), int(120 * b / mx)
@@ -201,11 +228,12 @@ def _page(days):
             # 30일 보기는 1일·5일 간격만 숫자를 적어 겹치지 않게
             lab = f"{k.day}" if days <= 7 or k.day == 1 or (k.day % 5 == 0 and k.day < 30) else ""   # 30일은 다음 달 1일과 붙어 겹쳐서 뺌
             tip = k.isoformat()
+            say = f"{k.month}월 {k.day}일"
         elif unit == "주":
-            lab, tip = f"{k.month}/{k.day}", f"{k.isoformat()} 주"
+            lab, tip, say = f"{k.month}/{k.day}", f"{k.isoformat()} 주", f"{k.month}월 {k.day}일부터 한 주"
         else:
-            lab, tip = f"{k.month}월", f"{k.year}년 {k.month}월"
-        day_html.append(f'<div class="d" title="{tip}: MCP {a}, 사이트 {b}"><div class="col">'
+            lab, tip, say = f"{k.month}월", f"{k.year}년 {k.month}월", f"{k.year}년 {k.month}월"
+        day_html.append(f'<div class="d" title="{tip}: MCP {a}, 사이트 {b}" data-say="{say} · MCP {a:,} · 사이트 {b:,}"><div class="col">'
                         f'<i class="w" style="height:{hb}px"></i><i class="m" style="height:{ha}px"></i></div>'
                         f'<span>{lab}</span></div>')
     day_html.append("</div>")
@@ -221,6 +249,7 @@ def _page(days):
 
     tools = group(mcp, lambda r: TOOL_KO.get(r[1], r[1]))
     clients = group(mcp, lambda r: r[5] or "기록 전")
+    checkers = group(chk, lambda r: (r[8].split() or ["이름표 없음"])[0])
     webk = group(web, lambda r: TOOL_KO.get(r[1], r[1]))
     regions = Counter(_region(r[2]) for r in rows if _region(r[2]))
     reg_rows = [(k, v, 0) for k, v in regions.most_common(15)]
@@ -309,6 +338,8 @@ h2{{font-size:16px;margin:0 0 12px}} .sub{{color:#6b7280;font-size:13px}}
 .days{{display:flex;gap:2px;align-items:flex-end;min-height:140px}} .d{{flex:1;min-width:0;text-align:center;font-size:10px;color:#9ca3af;white-space:nowrap;overflow:visible}} .d span{{display:block;height:14px;line-height:14px;margin-top:2px}}
 .d .col{{display:flex;flex-direction:column;justify-content:flex-end;height:122px}} .d i{{display:block;width:100%}}
 .d .m{{background:#2563eb}} .d .w{{background:#93c5fd}}
+.say{{margin:0 0 10px;font-size:15px;font-weight:600;min-height:1.4em}} .tap [data-say]{{cursor:pointer;-webkit-tap-highlight-color:transparent}}
+.d.on{{background:#fef3c7}} .d.on span{{color:#1f2937;font-weight:600}} .hit rect{{fill:transparent}} .hit line{{stroke:none}} .hit.on line{{stroke:#f59e0b;stroke-width:2}}
 .lg i{{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:-1px}}
 table.bars td{{padding:3px 6px;font-size:14px;white-space:nowrap}} table.bars td.k{{max-width:11em;overflow:hidden;text-overflow:ellipsis}} table.bars td.k{{color:#374151}}
 table.bars i{{display:inline-block;height:10px;background:#2563eb;border-radius:2px;vertical-align:0}}
@@ -327,11 +358,12 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="c">들어온 의견<b>{fb_total:,}</b></div>
 {pm_card}
 </div>
-<div class="card"><h2>{ttl} <span class="lg sub"><i style="background:#2563eb"></i>MCP 콜<i style="background:#93c5fd"></i>사이트 조회</span></h2>{''.join(day_html)}</div>
-<div class="card"><h2>PlayMCP 사용자 수 (콘솔 기록) <span class="lg sub"><i style="background:#2563eb"></i>누적<i style="background:#93c5fd"></i>적용</span></h2>{pm_chart}<p class="sub">PlayMCP 개발자 콘솔 숫자를 운영자가 볼 때 적은 것(그날 마지막 기록). 안 적은 날은 건너뜀, 적은 시각은 날마다 다름.</p></div>
+<div class="card tap"><h2>{ttl} <span class="lg sub"><i style="background:#2563eb"></i>MCP 콜<i style="background:#93c5fd"></i>사이트 조회</span></h2>{''.join(day_html)}</div>
+<div class="card tap"><h2>PlayMCP 사용자 수 (콘솔 기록) <span class="lg sub"><i style="background:#2563eb"></i>누적<i style="background:#93c5fd"></i>적용</span></h2>{pm_chart}<p class="sub">PlayMCP 개발자 콘솔 숫자를 운영자가 볼 때 적은 것(그날 마지막 기록). 안 적은 날은 건너뜀, 적은 시각은 날마다 다름.</p></div>
 <div class="two">
 <div class="card"><h2>도구별 MCP 콜</h2>{_bars(tools)}{f'<p class="sub">외부 점검 호출(없는 도구 이름) {probes:,}건은 뺐습니다.</p>' if probes else ''}</div>
 <div class="card"><h2>어디서 왔나 (MCP)</h2>{_bars(clients)}<p class="sub">요청에 실린 앱 정보로 짐작한 이름. 2026-11-15 이전 기록은 '기록 전'.</p></div>
+<div class="card"><h2>점검 (이용에서 뺌)</h2>{_bars(checkers)}<p class="sub">이름표에 점검·목록 수집이라고 밝힌 프로그램의 호출. 이름표는 2026-12-14부터 남음.</p></div>
 <div class="card"><h2>사이트 조회</h2>{_bars(webk)}</div>
 <div class="card"><h2>많이 물은 지역 (상위 15)</h2>{_bars(reg_rows)}</div>
 </div>
@@ -340,7 +372,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="card"><h2>최근 사이트 조회 20건</h2>{rec_web}</div>
 <div class="card"><h2>들어온 의견 (고른 기간, 최근 50건까지)</h2>{''.join(fb_html)}</div>
 <div class="card"><h2>원자료 자동 검사 (최근 30건)</h2><p class="sub">한 지역만 몇 주째 크게 튀면 메일로 알림. 이용자 화면에는 붙지 않음. 원자료 문제로 확인되면 analysis.py SUSPECT에 넣어 PR.</p>{''.join(rc_html)}</div>
-</div></body></html>"""
+</div>{TAP_JS}</body></html>"""
 
 
 _fails = []          # 비밀번호 틀린 시각(서비스 전체 1분에 5번까지)
