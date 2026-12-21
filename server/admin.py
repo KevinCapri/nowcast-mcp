@@ -127,16 +127,42 @@ def _playmcp_rows():
 
 
 # 그래프를 누르면 그날 수치를 그래프 위 한 줄로(태블릿·휴대폰은 마우스를 올릴 수 없음). 처음엔 가장 최근 날을 보여 준다.
+# 고른 뒤 옮기기(12-21 Kevin): 폰·탭은 그래프 위에서 손가락을 댄 채 좌우로 밀면 손가락 아래 날로, PC는 그래프를 누른 뒤 ← →.
 TAP_JS = """<script>
 document.querySelectorAll('.tap').forEach(function (card) {
-  var line = card.querySelector('.say'), items = card.querySelectorAll('[data-say]');
+  var line = card.querySelector('.say'), items = Array.prototype.slice.call(card.querySelectorAll('[data-say]'));
   if (!line || !items.length) return;
-  function pick(el) {
-    items.forEach(function (x) { x.classList.toggle('on', x === el); });
-    line.textContent = el.getAttribute('data-say');
+  var cur = items.length - 1, box = items[0].parentNode, dragging = false;
+  function pick(i) {
+    cur = Math.max(0, Math.min(items.length - 1, i));
+    items.forEach(function (x, j) { x.classList.toggle('on', j === cur); });
+    line.textContent = items[cur].getAttribute('data-say');
   }
-  items.forEach(function (el) { el.addEventListener('click', function () { pick(el); }); });
-  pick(items[items.length - 1]);
+  function at(x) {
+    var best = cur, gap = Infinity;
+    items.forEach(function (el, j) {
+      var r = el.getBoundingClientRect();
+      if (!r.width) return;
+      var d = Math.abs((r.left + r.right) / 2 - x);
+      if (d < gap) { gap = d; best = j; }
+    });
+    return best;
+  }
+  card.setAttribute('tabindex', '0');
+  box.style.touchAction = 'pan-y';
+  box.addEventListener('pointerdown', function (e) {
+    dragging = true; pick(at(e.clientX));
+    try { box.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  box.addEventListener('pointermove', function (e) { if (dragging) pick(at(e.clientX)); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) {
+    box.addEventListener(t, function () { dragging = false; });
+  });
+  card.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') { pick(cur - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { pick(cur + 1); e.preventDefault(); }
+  });
+  pick(cur);
 });
 </script>"""
 
