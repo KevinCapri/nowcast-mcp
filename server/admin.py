@@ -338,7 +338,7 @@ h2{{font-size:16px;margin:0 0 12px}} .sub{{color:#6b7280;font-size:13px}}
 .days{{display:flex;gap:2px;align-items:flex-end;min-height:140px}} .d{{flex:1;min-width:0;text-align:center;font-size:10px;color:#9ca3af;white-space:nowrap;overflow:visible}} .d span{{display:block;height:14px;line-height:14px;margin-top:2px}}
 .d .col{{display:flex;flex-direction:column;justify-content:flex-end;height:122px}} .d i{{display:block;width:100%}}
 .d .m{{background:#2563eb}} .d .w{{background:#93c5fd}}
-.say{{margin:0 0 10px;font-size:15px;font-weight:600;min-height:1.4em}} .tap [data-say]{{cursor:pointer;-webkit-tap-highlight-color:transparent}}
+.say{{margin:0 0 10px;text-align:center;font-size:15px;font-weight:600;min-height:1.4em}} .tap [data-say]{{cursor:pointer;-webkit-tap-highlight-color:transparent}}
 .d.on{{background:#fef3c7}} .d.on span{{color:#1f2937;font-weight:600}} .hit rect{{fill:transparent}} .hit line{{stroke:none}} .hit.on line{{stroke:#f59e0b;stroke-width:2}}
 .lg i{{display:inline-block;width:10px;height:10px;margin:0 4px 0 10px;vertical-align:-1px}}
 table.bars td{{padding:3px 6px;font-size:14px;white-space:nowrap}} table.bars td.k{{max-width:11em;overflow:hidden;text-overflow:ellipsis}} table.bars td.k{{color:#374151}}
