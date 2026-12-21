@@ -26,7 +26,7 @@ jobs:
           python -c "import sys; sys.path.insert(0, 'server'); import worker"
       - name: 서비스 패키지 설치
         run: pip install -r requirements.txt
-      - name: 작은 시험 DB로 main과 결과 견주기(지어낸 값 — 새 코드의 오류를 막고, 달라진 칸은 요약에 적음)
+      - name: 작은 시험 DB로 main과 결과 비교(지어낸 값 — 새 코드의 오류를 막고, 달라진 칸은 요약에 적음)
         run: |
           git fetch -q --depth 1 origin "$GITHUB_BASE_REF"
           mkdir -p /tmp/base && git archive FETCH_HEAD | tar x -C /tmp/base

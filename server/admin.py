@@ -30,9 +30,9 @@ TOOL_KO = {
     "get_datalab_daily": "날짜별 방문자",
     "estimate_life_pop": "생활인구 추정", "forecast_festival": "축제 예측", "get_region_calendar": "지역 일정", "get_bloom_foliage": "벚꽃·단풍", "compare_same_week": "작년 같은 주", "get_metadata": "서비스 안내",
     "check_festival_visitors": "축제 때 방문", "analyze_period": "한 기간 분석", "get_trend": "흐름 보기",
-    "compare_past_years": "작년·해마다 견주기", "rank_regions": "지역 순위", "find_peak_periods": "몰린 때 찾기",
+    "compare_past_years": "작년·해마다 비교", "rank_regions": "지역 순위", "find_peak_periods": "몰린 때 찾기",
     "get_events": "그때 있었던 일", "forecast_period": "앞날 참고", "get_national_breakdown": "전국 나눠 보기",
-    "get_population": "인구 보기", "compare_regions": "지역 견주기", "describe_region": "지역 평소 모습",
+    "get_population": "인구 보기", "compare_regions": "지역 비교", "describe_region": "지역 평소 모습",
     "list_regions": "지역 이름 찾기", "get_data_status": "자료 현황", "report_issue": "문제 신고",
     "web:view": "사이트 지역 조회", "web:fest": "사이트 축제 조회", "web:feedback": "사이트 의견 보내기",
 }
@@ -431,7 +431,7 @@ async def trend_check(request: Request):
 
 
 async def site_check(request: Request):
-    """큰 관광지 방문객과 관외 유입 견주기(관리자 로그인 필요, JSON). sitecheck.py 참고."""
+    """큰 관광지 방문객과 관외 유입 비교(관리자 로그인 필요, JSON). sitecheck.py 참고."""
     if not os.environ.get("ADMIN_PW") or not _authorized(request):
         return PlainTextResponse("Not Found", status_code=404)
     import json
@@ -446,7 +446,7 @@ async def site_check(request: Request):
 
 
 async def ktx_check(request: Request):
-    """KTX 역별 이용객과 관외 유입 견주기(관리자 로그인 필요, JSON). ktxcheck.py 참고."""
+    """KTX 역별 이용객과 관외 유입 비교(관리자 로그인 필요, JSON). ktxcheck.py 참고."""
     if not os.environ.get("ADMIN_PW") or not _authorized(request):
         return PlainTextResponse("Not Found", status_code=404)
     import json

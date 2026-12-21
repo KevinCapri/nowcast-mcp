@@ -1,7 +1,7 @@
 """service.db 만들기(0.7.5 그림자 단계, 0.7.6부터 서비스가 읽음 — server/mart.py).
 
 nowcast.db(받기가 쓰는 원본)를 그대로 복사하고, 색인·지역 코드표·미리 계산한 결과 표(마트)를 더해
-한 파일로 만든다. 만드는 동안 마트 값이 지금 계산과 같은지 몰래 견준다.
+한 파일로 만든다. 만드는 동안 마트 값이 지금 계산과 같은지 몰래 비교한다.
 
 지킬 것
 - 결과는 지금 함수를 그대로 불러 값만 저장한다. 칸에 타입을 정하지 않고(값 그대로), 묶음 결과는 JSON 글자로.
@@ -585,7 +585,7 @@ def build():
         n_cmp += 1
         if saved != _j(S._profile(sd, sg)):
             diff += 1
-    step("몰래 대조", t, extra={"견준 수": n_cmp, "다른 수": diff, "마트에만 있는 줄": extra, "순위 다른 주(최근 4주)": rank_diff,
+    step("몰래 대조", t, extra={"비교한 수": n_cmp, "다른 수": diff, "마트에만 있는 줄": extra, "순위 다른 주(최근 4주)": rank_diff,
                              "뜻": "같은 계산을 다른 길(기간 순위 표·지역 성격)로 다시 불러 옮겨 적기를 확인 — 데워진 서버와의 글자 대조는 0.7.6 전후 비교"})
     latest = con.execute("SELECT MAX(week_order) FROM moves WHERE direction='유입' AND category='시군구'").fetchone()[0]
     m1_last = con.execute("SELECT MAX(wo) FROM m1_week").fetchone()[0]

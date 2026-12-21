@@ -95,7 +95,7 @@ check(all("공표 값(명)" in x and "추정 범위(명, 과거 둘 중 한 번)
 check(all("추정 범위(명, 과거 둘 중 한 번)" in x and "공표 값(명)" not in x for x in lines[3:]), "추정 달 모양 이상")
 check(lines[3]["추정 범위(명, 과거 둘 중 한 번)"] == old["과거 둘 중 한 번은 이 범위 안"] if lines[3]["달"] == "2026-09" else
       lines[5]["추정 범위(명, 과거 둘 중 한 번)"] == old["과거 둘 중 한 번은 이 범위 안"], "여러 달의 9월 범위가 한 달 결과와 다름")
-check("견줄 때 지킬 것" in r and "단정" in r["견줄 때 지킬 것"], "비교 규칙 없음")
+check("비교할 때 지킬 것" in r and "단정" in r["비교할 때 지킬 것"], "비교 규칙 없음")
 check(str(r).count("신뢰구간") <= 2, "공통 안내가 달마다 되풀이됨")
 
 # ③ with_estimate
