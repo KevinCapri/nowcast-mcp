@@ -1,4 +1,4 @@
-"""옛 코드와 새 코드에 같은 물음을 보내 결과를 견준다 — 작은 시험 DB(tests/small_db.py, 지어낸 값)로, PR 검사에서.
+"""옛 코드와 새 코드에 같은 물음을 보내 결과를 비교한다 — 작은 시험 DB(tests/small_db.py, 지어낸 값)로, PR 검사에서.
 
   python tests/compare_small.py 옛코드폴더 새코드폴더        # 예: main을 풀어 둔 폴더와 지금 폴더
 - 새 코드에서 예외가 나거나, 옛 코드에선 답하던 물음이 오류로 바뀌면 실패로 끝난다.
@@ -78,7 +78,7 @@ def flat(v, at=""):
 
 
 def weighty(p, x, y):
-    """숫자·판정이 달라졌나. 글이면 새 칸·없어진 칸은 빼고, 양쪽에 다 있는 글 속 숫자만 견준다."""
+    """숫자·판정이 달라졌나. 글이면 새 칸·없어진 칸은 빼고, 양쪽에 다 있는 글 속 숫자만 비교한다."""
     if p.endswith("업데이트 확인"):      # Tool 목록·설명이 바뀌면 함께 바뀌는 표시
         return False
     if any(isinstance(v, (int, float)) for v in (x, y)) or (x != GONE and y != GONE and p.split(" > ")[-1] == "판정"):
@@ -124,7 +124,7 @@ def main(old, new):
                 nums.append(f"- {k} `{p}`: {str(u)[:200]} → {str(v)[:200]}")
             else:
                 texts.setdefault((str(u), str(v)), []).append((k, p))
-    head = (f"작은 시험 DB 견주기({a['VERSION']} → {b['VERSION']}): 물음 {len(CASES)}개 가운데 달라진 것 {changed}개 "
+    head = (f"작은 시험 DB 비교({a['VERSION']} → {b['VERSION']}): 물음 {len(CASES)}개 가운데 달라진 것 {changed}개 "
             f"— 숫자·판정 {len(nums)}칸, 글만 {len(texts)}가지, 실패 {len(fails)}개")
     lines = ["- 실패: " + f for f in fails]
     if nums:

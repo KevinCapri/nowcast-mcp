@@ -1,4 +1,4 @@
-"""작은 시험 DB 만들기 — 지어낸 값으로, PR 검사에서 옛 코드와 새 코드의 결과를 견줄 때 쓴다(tests/compare_small.py).
+"""작은 시험 DB 만들기 — 지어낸 값으로, PR 검사에서 옛 코드와 새 코드의 결과를 비교할 때 쓴다(tests/compare_small.py).
 
   python tests/small_db.py /tmp/small.db
 - 값은 모두 정해진 규칙으로 지어낸 것이다(실제 통계가 아님). 같은 코드면 언제 만들어도 같은 값이 나온다.
