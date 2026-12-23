@@ -27,6 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
+import livecopy  # noqa: E402
 import servicedb  # noqa: E402  (가벼운 것만 불러옴 — 무거운 계산은 만들기 프로세스 안에서)
 
 UPDATE = ROOT / "pipeline" / "update.py"
@@ -259,6 +260,31 @@ def late_loop():
             log("날씨 고리 오류", repr(e))
 
 
+LIVE_SEC = 20
+
+
+def _writing():
+    """nowcast.db에 쓰는 중인가. service.db 만들기도 같은 표시를 잡지만 읽기만 하므로(표시에 ' 읽기 ') 그때는 옮겨도 된다."""
+    try:
+        return " 읽기 " not in servicedb.RUNNING.read_text()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def live_loop():
+    """날씨·자료 현황 표의 로컬 사본(livecopy.py)을 nowcast.db가 바뀔 때마다 새로 만든다. 받는 동안은 기다림."""
+    while True:
+        try:
+            t = time.time()
+            if livecopy.refresh(servicedb.SRC, _writing):
+                log(f"날씨·자료 현황 사본 새로 만듦({time.time() - t:.1f}초)")
+        except Exception as e:                          # 실패하면 답하는 쪽은 전처럼 nowcast.db를 읽음
+            log("날씨·자료 현황 사본 오류", repr(e))
+        time.sleep(LIVE_SEC)
+
+
 def restore_local():
     """0.7.6: 컨테이너가 새로 켜지면 /tmp가 비어 있음 → 보관본(/home/data/service.db)이 지금 코드로 만든 것이면
     로컬로 복사·검사해 바로 쓰게 함(다르면 아래 만들기가 새로 만듦, 그동안 서비스는 지금 계산)."""
@@ -301,6 +327,7 @@ def main():
     UPDATING = threading.Event()
     restore_local()
     threading.Thread(target=late_loop, daemon=True).start()
+    threading.Thread(target=live_loop, daemon=True).start()
     threading.Thread(target=build_loop, daemon=True).start()
     update_loop()
 

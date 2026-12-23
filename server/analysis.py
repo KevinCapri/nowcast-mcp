@@ -856,7 +856,6 @@ def period_table(db):
 
 def _mart_period():
     """0.7.6: 마트(M1)로 period_table과 같은 표를 만든다(파일이 바뀔 때만 다시). 마트를 못 쓰면 None."""
-    import json
     import mart
     idt = mart.ident()
     if idt is None:
@@ -868,23 +867,69 @@ def _mart_period():
         hit = _period.get("mart")
         if hit and hit[0] == idt:
             return hit[1]
-        rows = mart.q("SELECT sido, sigungu, wo, judged, ratio, verdict, dev, final, s, method, v, hol, com, hol_adj, suspect "
-                      "FROM m1_week ORDER BY rowid")
+        rows = mart.q(f"SELECT {_WEEK_COLS} FROM m1_week ORDER BY rowid")
         if not rows:
             return None
-        table = {}
-        for sd, sg, wo, judged, ratio, verdict, dev, final, s, method, v, hol, com, hol_adj, sus in rows:
-            k = canon(sd, sg)
-            rec = table.get(k)
-            if rec is None:
-                rec = table[k] = dict(sido=sd, sigungu=sg, weeks=[])
-            if wo < START or not judged or ratio is None or verdict.startswith("판정 보류"):
-                continue
-            rec["weeks"].append(dict(wo=wo, ratio=ratio, verdict=verdict, dev=dev, final=final, s=s, method=method, v=v,
-                                     hol=None if hol is None else tuple(json.loads(hol)), com=com, hol_adj=hol_adj,
-                                     suspect=bool(sus)))
+        table = _mart_weeks(rows)
         _period["mart"] = (idt, table)
         return table
+
+
+_WEEK_COLS = ("sido, sigungu, wo, judged, ratio, verdict, dev, final, s, method, v, hol, com, hol_adj, suspect")
+
+
+def _mart_weeks(rows):
+    """마트(M1) 줄들 → period_table과 같은 꼴."""
+    import json
+    table = {}
+    for sd, sg, wo, judged, ratio, verdict, dev, final, s, method, v, hol, com, hol_adj, sus in rows:
+        k = canon(sd, sg)
+        rec = table.get(k)
+        if rec is None:
+            rec = table[k] = dict(sido=sd, sigungu=sg, weeks=[])
+        if wo < START or not judged or ratio is None or verdict.startswith("판정 보류"):
+            continue
+        rec["weeks"].append(dict(wo=wo, ratio=ratio, verdict=verdict, dev=dev, final=final, s=s, method=method, v=v,
+                                 hol=None if hol is None else tuple(json.loads(hol)), com=com, hol_adj=hol_adj,
+                                 suspect=bool(sus)))
+    return table
+
+
+def region_table(db, sido, *sigungus):
+    """period_table에서 이 지역(들)만. 한두 곳을 묻는데 전국 표(약 7만 줄)를 새로 만드느라 기다리지 않게 마트에서 그 지역 줄만 읽는다.
+    전국 표가 이미 있거나 마트를 못 쓰면 거기서 꺼낸다(값은 같음)."""
+    import mart
+    keys = [canon(sido, sg) for sg in sigungus]
+    idt = mart.ident()
+    hit = _period.get("mart")
+    if idt is not None and not (hit and hit[0] == idt):
+        names = sorted({n for sd, sg in keys for n in variants(sd, sg)} | {(sido, sg) for sg in sigungus})
+        marks = " OR ".join(["(sido=? AND sigungu=?)"] * len(names))
+        codes = mart.q(f"SELECT DISTINCT code FROM region_code WHERE {marks}", [x for n in names for x in n])
+        codes = [c for (c,) in codes or [] if c is not None]
+        if codes:
+            rows = mart.q(f"SELECT {_WEEK_COLS} FROM m1_week WHERE code IN ({','.join('?' * len(codes))}) ORDER BY rowid", codes)
+            table = _mart_weeks(rows or [])
+            if all(k in table for k in keys):
+                return {k: table[k] for k in keys}
+    full = period_table(db)                     # 표에 없는 이름도 여기서 전과 같이 '없음'으로
+    return {k: full[k] for k in keys if k in full}
+
+
+def judged_span(db):
+    """실제로 판정한 첫 주·마지막 주(전국). 마트면 표를 만들지 않고 한 번만 읽어 둔다."""
+    import mart
+    idt = mart.ident()
+    if idt is not None:
+        hit = _period.get("span")
+        if hit and hit[0] == idt:
+            return hit[1]
+        r = mart.q("SELECT MIN(wo), MAX(wo) FROM m1_week WHERE wo>=? AND judged AND ratio IS NOT NULL "
+                   "AND verdict NOT LIKE '판정 보류%'", (START,))
+        if r and r[0][0] is not None:
+            _period["span"] = (idt, tuple(r[0]))
+            return _period["span"][1]
+    return judged_range(period_table(db))
 
 
 def judged_range(table):

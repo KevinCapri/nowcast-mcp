@@ -29,19 +29,23 @@ def _match(sido, sigungu):
 
 def _rows(db, sido, sigungu, ym_from=None, ym_to=None):
     sidos, g, city = _match(sido, sigungu)
-    q = (f"SELECT ym, name, cnt, gungu FROM tourism_monthly WHERE sido IN ({','.join('?' * len(sidos))})")
-    args = list(sidos)
+    inn = f"sido IN ({','.join('?' * len(sidos))})"
+    try:                       # 그 시군구 이름(특례시 등 적힌 모양 모두)을 색인에서 먼저 찾고 그 줄만 읽음 — 시도 전체를 읽지 않게
+        names = [gg for (gg,) in db.execute(f"SELECT DISTINCT gungu FROM tourism_monthly WHERE {inn}", list(sidos))
+                 if gg is not None and _norm(gg) == g]
+    except Exception:          # 표가 아직 없음(첫 갱신 전)
+        return [], city, g
+    if not names:
+        return [], city, g
+    q = f"SELECT ym, name, cnt FROM tourism_monthly WHERE {inn} AND gungu IN ({','.join('?' * len(names))})"
+    args = [*sidos, *names]
     if ym_from:
         q += " AND ym >= ?"
         args.append(ym_from)
     if ym_to:
         q += " AND ym <= ?"
         args.append(ym_to)
-    try:
-        rows = db.execute(q, args).fetchall()
-    except Exception:          # 표가 아직 없음(첫 갱신 전)
-        return [], city, g
-    return [(ym, n, c) for ym, n, c, gg in rows if _norm(gg) == g], city, g
+    return db.execute(q, args).fetchall(), city, g
 
 
 def _days(ym):
