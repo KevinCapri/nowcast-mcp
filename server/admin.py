@@ -127,16 +127,42 @@ def _playmcp_rows():
 
 
 # 그래프를 누르면 그날 수치를 그래프 위 한 줄로(태블릿·휴대폰은 마우스를 올릴 수 없음). 처음엔 가장 최근 날을 보여 준다.
+# 고른 뒤 옮기기(12-21 Kevin): 폰·탭은 그래프 위에서 손가락을 댄 채 좌우로 밀면 손가락 아래 날로, PC는 그래프를 누른 뒤 ← →.
 TAP_JS = """<script>
 document.querySelectorAll('.tap').forEach(function (card) {
-  var line = card.querySelector('.say'), items = card.querySelectorAll('[data-say]');
+  var line = card.querySelector('.say'), items = Array.prototype.slice.call(card.querySelectorAll('[data-say]'));
   if (!line || !items.length) return;
-  function pick(el) {
-    items.forEach(function (x) { x.classList.toggle('on', x === el); });
-    line.textContent = el.getAttribute('data-say');
+  var cur = items.length - 1, box = items[0].parentNode, dragging = false;
+  function pick(i) {
+    cur = Math.max(0, Math.min(items.length - 1, i));
+    items.forEach(function (x, j) { x.classList.toggle('on', j === cur); });
+    line.textContent = items[cur].getAttribute('data-say');
   }
-  items.forEach(function (el) { el.addEventListener('click', function () { pick(el); }); });
-  pick(items[items.length - 1]);
+  function at(x) {
+    var best = cur, gap = Infinity;
+    items.forEach(function (el, j) {
+      var r = el.getBoundingClientRect();
+      if (!r.width) return;
+      var d = Math.abs((r.left + r.right) / 2 - x);
+      if (d < gap) { gap = d; best = j; }
+    });
+    return best;
+  }
+  card.setAttribute('tabindex', '0');
+  box.style.touchAction = 'pan-y';
+  box.addEventListener('pointerdown', function (e) {
+    dragging = true; pick(at(e.clientX));
+    try { box.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  box.addEventListener('pointermove', function (e) { if (dragging) pick(at(e.clientX)); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) {
+    box.addEventListener(t, function () { dragging = false; });
+  });
+  card.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') { pick(cur - 1); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { pick(cur + 1); e.preventDefault(); }
+  });
+  pick(cur);
 });
 </script>"""
 
@@ -348,7 +374,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 </style></head><body><div class="wrap">
 <form method="post" action="/admin" style="float:right;margin:0"><input type="hidden" name="logout" value="1">
 <button style="height:34px;padding:0 14px;border:1px solid #d1d5db;border-radius:8px;background:#fff;font:inherit;font-size:14px;cursor:pointer">로그아웃</button></form>
-<h1>운영 현황</h1><div class="sub">빅데이터 Insight: 지역별 유입인구 · 이름·IP는 남기지 않음 · 한국 시간 기준 · 로그인은 30일 유지(열 때마다 연장) · 로그아웃 버튼으로 바로 끝냄</div>
+<h1>운영 현황</h1>
 <div class="sel">{sel}</div>
 <div class="cards">
 <div class="c">MCP 콜 수<b>{len(mcp):,}</b></div>
@@ -359,11 +385,11 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 {pm_card}
 </div>
 <div class="card tap"><h2>{ttl} <span class="lg sub"><i style="background:#2563eb"></i>MCP 콜<i style="background:#93c5fd"></i>사이트 조회</span></h2>{''.join(day_html)}</div>
-<div class="card tap"><h2>PlayMCP 사용자 수 (콘솔 기록) <span class="lg sub"><i style="background:#2563eb"></i>누적<i style="background:#93c5fd"></i>적용</span></h2>{pm_chart}<p class="sub">PlayMCP 개발자 콘솔 숫자를 운영자가 볼 때 적은 것(그날 마지막 기록). 안 적은 날은 건너뜀, 적은 시각은 날마다 다름.</p></div>
+<div class="card tap"><h2>PlayMCP 사용자 수 <span class="lg sub"><i style="background:#2563eb"></i>누적<i style="background:#93c5fd"></i>적용</span></h2>{pm_chart}</div>
 <div class="two">
-<div class="card"><h2>도구별 MCP 콜</h2>{_bars(tools)}{f'<p class="sub">외부 점검 호출(없는 도구 이름) {probes:,}건은 뺐습니다.</p>' if probes else ''}</div>
-<div class="card"><h2>어디서 왔나 (MCP)</h2>{_bars(clients)}<p class="sub">요청에 실린 앱 정보로 짐작한 이름. 2026-11-15 이전 기록은 '기록 전'.</p></div>
-<div class="card"><h2>점검 (이용에서 뺌)</h2>{_bars(checkers)}<p class="sub">이름표에 점검·목록 수집이라고 밝힌 프로그램의 호출. 이름표는 2026-12-14부터 남음.</p></div>
+<div class="card"><h2>도구별 MCP 콜</h2>{_bars(tools)}{f'<p class="sub">외부 점검 호출 {probes:,}건 뺌</p>' if probes else ''}</div>
+<div class="card"><h2>어디서 왔나 (MCP)</h2>{_bars(clients)}</div>
+<div class="card"><h2>점검 (이용에서 뺌)</h2>{_bars(checkers)}</div>
 <div class="card"><h2>사이트 조회</h2>{_bars(webk)}</div>
 <div class="card"><h2>많이 물은 지역 (상위 15)</h2>{_bars(reg_rows)}</div>
 </div>
@@ -371,7 +397,7 @@ table.list th{{color:#6b7280;font-weight:500}} td.a{{color:#4b5563;min-width:14e
 <div class="card"><h2>최근 MCP 호출 50건</h2>{''.join(rec_html)}</div>
 <div class="card"><h2>최근 사이트 조회 20건</h2>{rec_web}</div>
 <div class="card"><h2>들어온 의견 (고른 기간, 최근 50건까지)</h2>{''.join(fb_html)}</div>
-<div class="card"><h2>원자료 자동 검사 (최근 30건)</h2><p class="sub">한 지역만 몇 주째 크게 튀면 메일로 알림. 이용자 화면에는 붙지 않음. 원자료 문제로 확인되면 analysis.py SUSPECT에 넣어 PR.</p>{''.join(rc_html)}</div>
+<div class="card"><h2>원자료 자동 검사 (최근 30건)</h2>{''.join(rc_html)}</div>
 </div>{TAP_JS}</body></html>"""
 
 
