@@ -2,8 +2,8 @@
 
 - 처음(weather_daily가 비었을 때)만 2019-01-01부터 전부 받는다. 그다음부터는 최근 RECENT_DAYS일만 다시 받아 덮어쓴다
   (기상청이 최근 값을 고친 것도 반영). 요청마다 실패하면 30초 뒤 두 번까지 다시 시도한다.
-- 일별 표로 바꾼 뒤 처음 만든 주 단위 표는 지금 weather_week와 견줘서 같을 때만 바꿔 끼운다(weather_meta.verified=1).
-  다르면 지금 표를 그대로 두고 새 표는 weather_week_new에 남긴 뒤 실패로 끝낸다(운영 메일). 확인이 끝나기 전엔 매번 다시 견준다.
+- 일별 표로 바꾼 뒤 처음 만든 주 단위 표는 지금 weather_week와 비교해서 같을 때만 바꿔 끼운다(weather_meta.verified=1).
+  다르면 지금 표를 그대로 두고 새 표는 weather_week_new에 남긴 뒤 실패로 끝낸다(운영 메일). 확인이 끝나기 전엔 매번 다시 비교한다.
 - 인증키는 코드에 쓰지 말고 환경변수 KMA_KEY로 넘긴다.
 쓰는 법: KMA_KEY=... python pipeline/build_weather.py [--full]   (build_db.py를 먼저 돌려 moves 표가 있어야 함)
 """
@@ -26,7 +26,7 @@ URL = "https://apihub.kma.go.kr/api/typ01/url/kma_sfcdd3.php"
 STN_URL = "https://apihub.kma.go.kr/api/typ02/openApi/SfcMtlyInfoService/getSfcStnLstTbl"
 START = dt.date(2019, 1, 1)
 RECENT_DAYS = 60
-RECHECK_SKIP_WEEKS = 9      # 견줄 때 지금 표의 최근 9주는 뺌(기상청이 최근 값을 고쳤을 수 있음)
+RECHECK_SKIP_WEEKS = 9      # 비교할 때 지금 표의 최근 9주는 뺌(기상청이 최근 값을 고쳤을 수 있음)
 COLS = {0: "date", 1: "stn", 10: "ta_avg", 11: "ta_max", 13: "ta_min", 38: "rn_day", 49: "sd_max"}
 
 
@@ -98,7 +98,7 @@ def to_week(daily):
 
 
 def same_as_old(con, wk):
-    """지금 weather_week와 새 주 단위 표 견주기(지금 표의 최근 RECHECK_SKIP_WEEKS주, 일수가 다른 주는 뺌)."""
+    """지금 weather_week와 새 주 단위 표 비교(지금 표의 최근 RECHECK_SKIP_WEEKS주, 일수가 다른 주는 뺌)."""
     try:
         old = pd.read_sql("SELECT * FROM weather_week", con)
     except Exception:
@@ -114,7 +114,7 @@ def same_as_old(con, wk):
         diff = ~(((a - b).abs() <= 0.051) | (a.isna() & b.isna()))
         if diff.any():
             bad.append(f"{c} {int(diff.sum())}줄")
-    msg = f"견준 줄 {len(m)}, 새 표에 없거나 일수가 다른 줄 {missing}, 다른 값: {', '.join(bad) or '없음'}"
+    msg = f"비교한 줄 {len(m)}, 새 표에 없거나 일수가 다른 줄 {missing}, 다른 값: {', '.join(bad) or '없음'}"
     return (not bad and missing <= len(old) * 0.001), msg
 
 
@@ -182,7 +182,7 @@ def main():
     verified = (con.execute("SELECT value FROM weather_meta WHERE key='verified'").fetchone() or ["0"])[0] == "1"
     if not verified:
         ok, msg = same_as_old(con, wk)
-        print("지금 표와 견줌:", msg, flush=True)
+        print("지금 표와 비교함:", msg, flush=True)
         if not ok:
             wk.to_sql("weather_week_new", con, if_exists="replace", index=False)
             sys.exit("새로 만든 주 단위 날씨가 지금 값과 달라 바꿔 끼우지 않음(weather_week 그대로, 새 표는 "

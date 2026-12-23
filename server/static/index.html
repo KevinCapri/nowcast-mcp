@@ -232,7 +232,7 @@ footer p{margin:0 0 6px}
     </div>
     <div class="warnbox suswarn" id="sus" hidden></div>
     <p class="note">가운데 선이 평소 수준입니다. 막대 높이는 많고 적은 정도를 단계로만 나타냅니다. 막대를 누르거나 마우스를 올리면 자세한 내용이 보입니다.</p>
-    <div class="adj"><button class="btn light" type="button" id="adjbtn" aria-pressed="false">이 지역만의 변화 보기</button><span class="note" id="adjnote" hidden>계절·날씨처럼 어디서나 생기는 변화는 비교 지역과 견줘 뺐습니다.</span></div>
+    <div class="adj"><button class="btn light" type="button" id="adjbtn" aria-pressed="false">이 지역만의 변화 보기</button><span class="note" id="adjnote" hidden>계절·날씨처럼 어디서나 생기는 변화는 비교 지역과 대조해 뺐습니다.</span></div>
     <div class="chart" id="chart"><div class="grid" id="bars"></div></div>
     <p class="note" id="evsrc"></p>
   </section>
@@ -305,7 +305,7 @@ footer p{margin:0 0 6px}
       <p class="note" style="flex-basis:100%">축제 날짜는 주로 문화체육관광부가 연초에 낸 개최 계획 기준이고, 일부는 언론 보도로 확인했습니다. 실제 날짜와 다르면 고쳐서 다시 보세요.</p>
     </div>
     <p class="note">날짜 아래 노란 표시가 붙은 주가 축제 기간입니다. 축제가 든 달과 앞뒤 2달(두 달에 걸친 축제는 앞뒤 1달, 휴대폰은 한 달씩 줄여서)을 보여 줍니다. 가운데 선이 평소 수준입니다. 막대 높이는 많고 적은 정도를 단계로만 나타냅니다. 막대를 누르거나 마우스를 올리면 자세한 내용이 보입니다.</p>
-    <div class="adj"><button class="btn light" type="button" id="fadjbtn" aria-pressed="false">축제 효과 가늠해 보기</button><span class="note" id="fadjnote" hidden>계절·날씨처럼 어디서나 생기는 변화는 비교 지역과 견줘 뺐습니다.</span></div>
+    <div class="adj"><button class="btn light" type="button" id="fadjbtn" aria-pressed="false">축제 효과 가늠해 보기</button><span class="note" id="fadjnote" hidden>계절·날씨처럼 어디서나 생기는 변화는 비교 지역과 대조해 뺐습니다.</span></div>
     <div class="chart" id="fchart"><div class="grid" id="fbars"></div></div>
     <p class="note" id="fevsrc"></p>
   </section>
@@ -377,12 +377,12 @@ footer p{margin:0 0 6px}
   <h2>이 서비스로 할 수 있는 일</h2>
   <ul class="can">
     <li><b>한 기간 분석</b> — "○○군 지난주 외부 유입이 평소보다 많았어?", "지난 주말 몇 명 왔어?"(하루·한 주·한 달·명절, 날짜별 외지인 수까지)</li>
-    <li><b>축제 때 방문</b> — "○○축제 때 사람 많이 왔어? 몇 명이었어?"(평소·지난 회차와 견줌)</li>
-    <li><b>작년·해마다 견주기</b> — "올해 추석에 작년보다 많이 왔어?"</li>
+    <li><b>축제 때 방문</b> — "○○축제 때 사람 많이 왔어? 몇 명이었어?"(평소·지난 회차와 비교함)</li>
+    <li><b>작년·해마다 비교</b> — "올해 추석에 작년보다 많이 왔어?"</li>
     <li><b>흐름 보기</b> — "○○시 올해 외부 유입 흐름 보여 줘"</li>
     <li><b>지역 순위</b> — "지난주 평소보다 가장 크게 늘어난 시군구는?", "외부에서 가장 많이 오는 곳은? 인구감소지역 중에서는?"</li>
     <li><b>몰린 때 찾기</b> — "○○군은 언제 사람이 몰렸어?"</li>
-    <li><b>지역 견주기</b> — "강릉이랑 속초 어디가 더 붐볐어?", "옆 군이랑 비교하면?"</li>
+    <li><b>지역 비교</b> — "강릉이랑 속초 어디가 더 붐볐어?", "옆 군이랑 비교하면?"</li>
     <li><b>지역 평소 모습</b> — "○○은 어떤 곳이야? 평소에 외지인이 얼마나 와?"</li>
     <li><b>그때 있었던 일</b> — "지난 8월 ○○군에 무슨 행사가 있었어?"(공휴일·축제·공연·날씨)</li>
     <li><b>앞날 참고</b> — "○○축제 때 외부 유입이 얼마나 늘까?", "이번 설에 ○○ 붐빌까?"(가능성만)</li>
@@ -402,11 +402,11 @@ footer p{margin:0 0 6px}
   <div class="tools">
     <div><b class="tn">한 기간 분석</b> <code>analyze_period</code><ul><li>한 지역(시군구·시도·전국)의 하루·한 주·한 달·명절이 평소보다 많았는지 판정</li><li>날짜로 물으면 날짜별 외지인 방문자 수(한국관광공사 한국관광 데이터랩, 최근 약 한 달은 이동 자료로 미리 추정한 범위)와 평소 같은 요일 대비</li></ul></div>
     <div><b class="tn">축제 때 방문</b> <code>check_festival_visitors</code><ul><li>축제 회차마다 평소 대비 변화와 날짜별 외지인 수</li><li>축제 이름을 조금 다르게 불러도 찾음</li></ul></div>
-    <div><b class="tn">작년·해마다 견주기</b> <code>compare_past_years</code><ul><li>같은 때를 지난 몇 해와 평소 대비끼리 비교</li><li>설·추석은 그해 설·추석끼리</li></ul></div>
+    <div><b class="tn">작년·해마다 비교</b> <code>compare_past_years</code><ul><li>같은 때를 지난 몇 해와 평소 대비끼리 비교</li><li>설·추석은 그해 설·추석끼리</li></ul></div>
     <div><b class="tn">흐름 보기</b> <code>get_trend</code><ul><li>여러 주·여러 달 흐름 (2019년 1월부터, 석 달 이상이면 달별로 먼저)</li></ul></div>
     <div><b class="tn">지역 순위</b> <code>rank_regions</code><ul><li>평소보다 크게 늘어난·줄어든 곳, 또는 외부에서 많이 오는 곳 순위, 10곳씩</li><li>인구감소지역(관심지역 포함)·인구활력+지역 안에서도</li></ul></div>
     <div><b class="tn">몰린 때 찾기</b> <code>find_peak_periods</code><ul><li>한 지역이 정한 기간 안에 평소보다 크게 달랐던 주와 같은 시기에 있었던 일</li></ul></div>
-    <div><b class="tn">지역 견주기</b> <code>compare_regions</code><ul><li>두 곳 이상을 같은 기간에 나란히</li><li>지역 하나에 맞닿은 시군구나 비슷한 지역을 묶어서도</li></ul></div>
+    <div><b class="tn">지역 비교</b> <code>compare_regions</code><ul><li>두 곳 이상을 같은 기간에 나란히</li><li>지역 하나에 맞닿은 시군구나 비슷한 지역을 묶어서도</li></ul></div>
     <div><b class="tn">지역 평소 모습</b> <code>describe_region</code><ul><li>인구에 비해 외지인이 얼마나 오는 곳인지, 달마다·설·추석에 어떻게 달라지는지, 평소 하루 외지인 수</li></ul></div>
     <div><b class="tn">그때 있었던 일</b> <code>get_events</code><ul><li>그 기간의 공휴일·축제·대형 행사·공연·프로야구·벚꽃·단풍·날씨와 그 주 유입</li></ul></div>
     <div><b class="tn">앞날 참고</b> <code>forecast_period</code><ul><li>다가올 축제 주 유입 참고 예측 (방문객 수는 내지 않음)</li><li>그 밖의 앞날은 지난 해 같은 때와 잡힌 일정까지</li></ul></div>
@@ -535,6 +535,13 @@ footer p{margin:0 0 6px}
   // 넣을 것: 나중에 돌아봤을 때 "이건 이때 했구나" 하고 개발 시기·순서를 궁금해할 만한 중요한 것만.
   // 언제 넣든 빼든 상관없는 사소한 기능·고침·표시는 넣지 않음(산만해짐). 버전 여럿이 한 번에 나가면 한 날짜로 묶음(2026-11-28)
   var UPDATES = [
+    { d: "2026년 12월 19일", ver: "0.8.2 → 0.8.3", items: [
+      "'지역 순위' Tool에서 '증감률이 가장 큰 곳' 세 곳을 순위와 함께 보여 줌",
+      "추정·예측 값이 든 결과에 주의 상자를 붙이고, 출처도 한 상자로 모음",
+      "외국인 수의 집계 방식이 바뀐 때(2020년 3월, 2021년 1월, 2023년 1–4월)를 넘어 비교하면 주의를 함께 표시",
+      "100% 넘게 늘었으면 '평소의 약 몇 배'인지도 함께 표시 (예: +118% → 평소의 약 2.2배)",
+      "날씨에 비가 1mm 안 되게 온 날과 비 기록이 없는 날을 표시",
+      "'서비스 안내' Tool에 인용할 때 적을 출처와 원자료 받는 곳 추가"] },
     { d: "2026년 12월 17일", ver: "0.8.0 → 0.8.2", items: [
       "축제·명절에 '몇 명 왔어?'를 물으면 AI가 웹 검색보다 이 서비스를 먼저 부르고, 이동 건수 대신 날짜별 외지인 수(명)로 답하게 Tool 설명을 다듬음",
       "'작년보다 많았어?'·'흐름 보여 줘'·'언제 몰렸어?' 같은 질문에 AI가 맞는 Tool을 고르게 설명 첫머리를 바꿈",
@@ -546,7 +553,7 @@ footer p{margin:0 0 6px}
       "기간을 날짜·주차 말고도 '추석'·'휴가철'·'2025년 10월'·'지난주' 같은 말로 넣음",
       "빠져나간 이동(유출) 조회는 자료 확인을 마칠 때까지 잠시 뺌",
       "축제 이름을 조금 다르게 부르거나 구를 다르게 말해도 찾음 (예: 함평나비축제 → 함평나비대축제, 전주시 비빔밥축제 → 덕진구)",
-      "'축제 때 방문'·'지역 견주기'·'지역 평소 모습' Tool 추가",
+      "'축제 때 방문'·'지역 비교'·'지역 평소 모습' Tool 추가",
       "'한 기간 분석' Tool에서 시도·전국, '지역 순위' Tool에서 인구감소지역 안의 평소보다 늘어난 곳, '몰린 때 찾기' Tool에서 그해 가장 많았던 주도 보기",
       "지역 이름을 줄여 써도 찾음 ('전남 함평'·'강원 화천'·'경기도 권선구')"] },
     { d: "2026년 12월 11일", ver: "0.7.1 → 0.7.8", items: [

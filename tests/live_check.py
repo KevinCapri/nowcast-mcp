@@ -1,6 +1,6 @@
 """실제 서비스 회귀 확인(2026-11-16).
 
-배포된 서비스(/mcp)에 대표 질문(tests/regression.py의 CASES)을 보내, 실제 서비스 기준값(tests/live_baseline.json)과 견준다.
+배포된 서비스(/mcp)에 대표 질문(tests/regression.py의 CASES)을 보내, 실제 서비스 기준값(tests/live_baseline.json)과 비교한다.
 샌드박스 DB로 만든 baseline.json은 실제 서비스 DB와 자료가 달라 숫자가 어긋나므로, 배포 뒤 확인은 이 파일로 한다.
   python tests/live_check.py                 # 비교. 문제 있으면 끝 코드 1
   python tests/live_check.py --save out.json # 지금 실제 결과를 기준값 파일로 저장(바뀐 이유를 확인한 뒤에만 커밋)

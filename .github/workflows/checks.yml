@@ -26,10 +26,17 @@ jobs:
           python -c "import sys; sys.path.insert(0, 'server'); import worker"
       - name: 서비스 패키지 설치
         run: pip install -r requirements.txt
+      - name: 작은 시험 DB로 main과 결과 비교(지어낸 값 — 새 코드의 오류를 막고, 달라진 칸은 요약에 적음)
+        run: |
+          git fetch -q --depth 1 origin "$GITHUB_BASE_REF"
+          mkdir -p /tmp/base && git archive FETCH_HEAD | tar x -C /tmp/base
+          python tests/compare_small.py /tmp/base .
       - name: 마트 읽기 창구 시험(0.7.6)
         run: python tests/test_mart.py
       - name: 축제 실제 일정 고침(festival_fix.csv)
         run: python tests/test_festival_fix.py
+      - name: 해돋이 물음은 새해 첫날로
+        run: python tests/test_sunrise.py
       - name: 날짜별 방문자 지역 코드 중복 시험
         run: python tests/test_datalab_codes.py
       - name: 응답 길이 제한 장치 시험
