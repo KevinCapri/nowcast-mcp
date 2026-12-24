@@ -92,7 +92,7 @@ SIGNAL = Path(os.environ.get("UPDATE_SIGNAL", "/tmp/nowcast_update_done"))
 
 def _after_update():
     """받기가 끝난 뒤 답하는 프로세스가 할 일(전과 같음)."""
-    web.warm()                     # 새 자료로 지역·주차 목록 다시 만들기
+    web.warm(after_update=True)    # 새 자료로 지역·주차 목록 다시 만들기
     try:
         server.reload_markets()    # 새 장날 자료(markets 표)
     except Exception as e:

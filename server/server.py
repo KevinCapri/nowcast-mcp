@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 import analysis
 import timing
 import lifepop
+import livecopy
 import perf
 import baseball
 import season
@@ -90,7 +91,7 @@ def _service():
 
 
 db = _ThreadDB(DB, pick=_service)     # 계산용: service.db(만든 때의 자료) — 없으면 nowcast.db
-live = _ThreadDB(DB)                  # 날씨·자료 현황처럼 만들기 사이에도 바뀌는 표: 늘 nowcast.db
+live = _ThreadDB(DB, pick=lambda: livecopy.pick(DB))   # 날씨·자료 현황처럼 만들기 사이에도 바뀌는 표: 로컬 사본, 없으면 nowcast.db
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
@@ -1004,7 +1005,7 @@ def _movement(
         # 0.7.0 A5: 석 달 이상이면 달별로 먼저(주별 52줄 대신 12줄). 시군구는 주마다 판정한 개수·가장 튄 주도
         judged = {}
         if category == "시군구":
-            tb = safe.call("달별 판정 표", analysis.period_table, db, default={}) or {}
+            tb = safe.call("달별 판정 표", analysis.region_table, db, sido, item, default={}) or {}
             judged = {w["wo"]: w for w in (tb.get(analysis.canon(sido, item)) or {}).get("weeks", [])}
         items = []
         for w, x, y, t, wo in shown:
@@ -1027,8 +1028,8 @@ def _movement(
                                 f"{analysis.date_ko(prev_end).split('–')[0]}이 든 주까지 보여 드릴까요?(이용자에게 이렇게 물을 것)")
     if category == "시군구" and len(rows) >= 8:
         def _summary():
-            table = analysis.period_table(db)
-            first, last = analysis.judged_range(table)
+            table = analysis.region_table(db, sido, item)
+            first, last = analysis.judged_span(db)
             lo, hi = max(a, first), min(b, last)
             ws = movement.strong_weeks(table, sido, item, lo, hi)
             hd, hol = _hol_day_set(), analysis.holidays(db)
@@ -1494,8 +1495,8 @@ def _week_row(w):
 
 def _period_answer(a, b, top, sido, sigungu, asked, order=analysis.ORDERS[0], rank_from=1, area="전체"):
     """기간 순위(지역 없음) 또는 한 지역의 기간 내 튄 주 목록(지역 있음). 전국순위_기간확장_작업.md 1·2·9번."""
-    table = analysis.period_table(db)
-    first, last = analysis.judged_range(table)
+    table = analysis.region_table(db, sido, sigungu) if sigungu else analysis.period_table(db)
+    first, last = analysis.judged_span(db)
     if first is None:
         return feedback.cant({"error": "판정할 수 있는 자료가 없다. get_data_status로 자료 상태를 확인할 것."}, "판정 자료 없음")
     a0, b0 = a or first, b or last
@@ -2597,7 +2598,7 @@ def _region_row(sido, sigungu, weeks, a, b):
     """compare_regions 한 줄: 기간 주마다 평소 대비 판정(판정 표) + 관광공사 하루 평균 외지인."""
     sd, sg = analysis.current_name(db, sido, sigungu)
     row = {"지역": f"{sd} {sg}"}
-    tb = safe.call("판정 표(비교)", analysis.period_table, db, default={}) or {}
+    tb = safe.call("판정 표(비교)", analysis.region_table, db, sido, sigungu, default={}) or {}
     ws = [w for w in (tb.get(analysis.canon(sido, sigungu)) or {}).get("weeks", []) if w["wo"] in weeks]
     if ws:
         # 0.8.2: 판정 아래 rank_regions와 같은 '판정 풀이'(새 숫자 없음) — 속초 −2.4% '아주 적음'·강릉 +36.2% '평소 수준'이 거꾸로 보임
@@ -2705,7 +2706,7 @@ def describe_region(sido: Sido, sigungu: Sigungu) -> dict:
     look = _visit_look(sido, sigungu)
     if look:
         out["이 지역 평소 방문 모습"] = look
-    tb = safe.call("판정 표(지역 모습)", analysis.period_table, db, default={}) or {}
+    tb = safe.call("판정 표(지역 모습)", analysis.region_table, db, sido, sigungu, default={}) or {}
     ws = (tb.get(analysis.canon(sido, sigungu)) or {}).get("weeks", [])
     if ws:
         from statistics import median as _med

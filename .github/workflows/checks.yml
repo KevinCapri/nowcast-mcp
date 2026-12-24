@@ -33,6 +33,10 @@ jobs:
           python tests/compare_small.py /tmp/base .
       - name: 마트 읽기 창구 시험(0.7.6)
         run: python tests/test_mart.py
+      - name: 날씨·자료 현황 로컬 사본 시험
+        run: python tests/test_livecopy.py
+      - name: 속도 고침이 값을 안 바꾸는지(지역 하나만 읽기·관광지·다시 계산 건너뛰기)
+        run: python tests/test_speed_paths.py
       - name: 축제 실제 일정 고침(festival_fix.csv)
         run: python tests/test_festival_fix.py
       - name: 해돋이 물음은 새해 첫날로

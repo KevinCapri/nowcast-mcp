@@ -228,12 +228,30 @@ def _rlog(*args, **kw):
         pass
 
 
-def refresh_lists():
+_full = {"src": None}         # 마트 없이 다 계산했을 때의 자료 상태
+
+
+def _src_state():
+    """자료마다 최신 시점. 날씨는 이 계산에 쓰지 않아 뺀다. 못 읽으면 None."""
+    try:
+        return sorted((n, str(l)) for n, l in _conn().execute("SELECT name, latest FROM source_status") if "날씨" not in n)
+    except Exception:
+        return None
+
+
+def refresh_lists(after_update=False):
+    """after_update: 받기가 끝나 다시 부른 것. 배포 뒤 새 마트가 나오기 전이고 들어온 자료가 없으면, 방금 한 무거운 계산을
+    되풀이하지 않는다(서버가 6분쯤 느려지던 것). 마트가 끼워지면 어차피 그 파일로 다시 맞춘다."""
     if not _lists_lock.acquire(blocking=False):
         return
     t_all = time.time()
     try:
         use_mart = mart.ident() is not None       # 0.7.6: 무거운 계산은 service.db 마트에서 꺼냄
+        src = None if use_mart else _src_state()
+        if after_update and src and src == _full["src"]:
+            _rlog("[web] 새로 들어온 자료 없음 → 다시 계산 건너뜀(마트가 끼워지면 다시)", flush=True)
+            return
+        _full["src"] = None
         _rlog(f"[web] 다시 계산 시작{'(마트)' if use_mart else ''}", flush=True)
         regs, wks = (mart.site("regions"), mart.site("weeks")) if use_mart else (mart.MISS, mart.MISS)
         _lists.update(regions=_regions() if regs is mart.MISS else regs,
@@ -266,6 +284,13 @@ def refresh_lists():
             import daily
             daily.clear()
             A._rank_cache.clear()
+            try:                              # 여러 주 순위(rank_regions)만 전국 표를 씀 — 첫 이용자가 기다리지 않게 뒤에서 미리
+                t = time.time()
+                A.period_table(_conn())
+                A.judged_span(_conn())
+                _rlog(f"[web] 기간 순위 표 마트에서 올림 ({time.time() - t:.1f}초)", flush=True)
+            except Exception as e:
+                _rlog("[web] 기간 순위 표 올리기 실패", repr(e), flush=True)
             return
         try:                                  # 0.6.5: 미공표 지역 생활인구 공식 미리 맞추기
             t = time.time()
@@ -301,6 +326,7 @@ def refresh_lists():
             _rlog(f"[web] 날짜별 방문자 전국 비교표 미리 계산 ({time.time() - t:.1f}초)", flush=True)
         except Exception as e:
             _rlog("[web] 날짜별 방문자 전국 비교표 미리 계산 실패", repr(e), flush=True)
+        _full["src"] = src                    # 끝까지 왔을 때만
     except Exception as e:
         _rlog("[web] 목록 만들기 실패", repr(e), flush=True)
     finally:
@@ -308,9 +334,9 @@ def refresh_lists():
         _lists_lock.release()
 
 
-def warm():
+def warm(after_update=False):
     """서버 시작·자동 갱신 뒤 부른다. 뒤에서 목록을 새로 만든다."""
-    threading.Thread(target=refresh_lists, daemon=True).start()
+    threading.Thread(target=refresh_lists, args=(after_update,), daemon=True).start()
 
 
 def _list(key):
