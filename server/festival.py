@@ -32,7 +32,7 @@ BANDS = {"2–3.5배": ((-0.04, 0.05), (-0.12, 0.11)), "3.5배 초과": ((-0.08,
 
 def _load():
     rows = []
-    for r in festival_data.rows():
+    for r in festival_data.lookup_rows():
         r = dict(r)
         try:
             r["y"] = int(r["y"])
@@ -120,6 +120,27 @@ def find(sido, sigungu, name=""):
     return hit
 
 
+def find_city(sido, sigungu, name=""):
+    """0.9.0: 시(또는 그 시의 한 구) 이름으로 그 시 전체에서 열린 축제 회차를 찾음 — 구를 아는 것과 시로만 적힌 것 모두.
+    돌려주는 것: {축제 묶음 이름: [회차 줄]}(같은 축제가 해마다 다른 구에서 열려도 한 묶음)."""
+    city = (sigungu or "").split(" ", 1)[0]
+    if not city.endswith("시"):
+        return {}
+    sd = A.canon(sido, sido)
+    where = {(r["sido"], r["sigungu"]) for r in FEST
+             if r["sigungu"].split(" ", 1)[0] == city and A.canon(r["sido"], r["sido"]) == sd}
+    out = {}
+    for a, b in sorted(where):
+        for r in find(a, b, name):
+            out.setdefault(r["fid"].split("|")[1], []).append(r)
+    for k, v in out.items():                             # 같은 회차가 두 구에 올라 있으면 하나만(포항불빛 2024)
+        seen = {}
+        for r in sorted(v, key=lambda r: (r["s"], r["fid"])):
+            seen.setdefault((r["s"], r["e"]), r)
+        out[k] = list(seen.values())
+    return out
+
+
 def _find(sido, sigungu, name=""):
     c = A.canon(sido, sigungu)
     here = [r for r in FEST if A.canon(r["sido"], r["sigungu"]) == c]
@@ -157,8 +178,11 @@ def gu_note(sigungu):
     if not GU.match(sigungu or ""):
         return None
     city = sigungu.split(" ")[0]
-    return (f"{city}의 축제는 개최 계획이 시 단위로 나와 구를 정하지 못한 것이 많아, 이 구에는 일부만 나온다. "
-            f"축제가 안 보여도 '축제가 없다'고 말하지 말고 '{city}에서 열린 축제는 구별로 나누지 못해 여기엔 안 나올 수 있다'고 말할 것.")
+    return (f"{city}의 축제는 개최 계획이 시 단위로 나와, 열린 구나 날짜를 확인하지 못한 축제는 빠져 있다. "
+            f"축제가 안 보여도 '축제가 없다'고 말하지 말고 '이 서비스 목록에 없을 수 있다'고 말할 것.")
+
+
+PLAN_DATE = "연초 개최 계획의 날짜라 실제와 다를 수 있음"    # 0.9.0 시 축제 가운데 실제 날짜를 확인하지 못한 회차
 
 
 def in_week(sido, sigungu, monday, holidays=()):
@@ -167,7 +191,8 @@ def in_week(sido, sigungu, monday, holidays=()):
     sun = monday + dt.timedelta(days=6)
     out, seen = [], set()
     for r in FEST:
-        if A.canon(r["sido"], r["sigungu"]) != c or not r.get("s") or not r.get("e"):
+        whole = r.get("city") and " " in sigungu and r["sigungu"] == sigungu.split(" ", 1)[0] and r["sido"] == sido
+        if (A.canon(r["sido"], r["sigungu"]) != c and not whole) or not r.get("s") or not r.get("e"):
             continue
         try:
             s, e = dt.date.fromisoformat(r["s"]), dt.date.fromisoformat(r["e"])
@@ -179,7 +204,9 @@ def in_week(sido, sigungu, monday, holidays=()):
         days = [monday + dt.timedelta(days=i) for i in range(7) if s <= monday + dt.timedelta(days=i) <= e]
         off = sum(1 for d in days if d.weekday() >= 5 or d.isoformat() in holidays)
         out.append({"축제": r["name"], "기간": f"{r['s']}–{r['e']}", "이 주에 든 행사 일수": len(days),
-                    "그중 주말·공휴일": off})
+                    "그중 주말·공휴일": off,
+                    **({"열린 곳": f"{r['sigungu']} 행사(어느 구에서 열렸는지는 이 서비스에 없음)"} if whole else {}),
+                    **({"날짜 근거": PLAN_DATE} if r.get("city") and not r.get("src") else {})})
     return out
 
 
@@ -198,6 +225,8 @@ def first_time(db, sido, sigungu):
             continue
         s = A._mad([x[3] for wo, x in me.items() if wo >= A.START and x[3] is not None and not hol.get(wo)])
         for r in FEST:
+            if r.get("city"):                  # 0.9.0: 새로 더한 시 축제는 찾기에만(참고 범위 숫자는 그대로)
+                continue
             if A.canon(r["sido"], r["sigungu"]) != A.canon(a, b) or not r.get("main_mon"):
                 continue
             wo, _ = week_order(dt.date.fromisoformat(r["main_mon"]))
@@ -275,7 +304,7 @@ def forecast(db, sido, sigungu, name="", start_date="", end_date=""):
     if not name:
         return {"안내": "축제 이름을 함께 넣을 것.", "이 지역 축제": sorted({r["name"] for r in found})[:30]}
     past = sorted([r for r in found if r["fid"] == fids[0]], key=lambda r: r["y"])
-    if not start_date and not end_date:        # 0.7.6: 마트(M5) — 저장된 지역 글자와 같을 때만
+    if not start_date and not end_date and not any(r.get("city") for r in past):        # 0.7.6: 마트(M5) — 저장된 지역 글자와 같을 때만
         for key in sorted({r["name"] for r in past if r["sido"] == sido and r["sigungu"] == sigungu}):
             m = mart.festival(sido, sigungu, key)
             if isinstance(m, dict) and "지난 회차" in m and m.get("축제") == past[-1]["name"]:

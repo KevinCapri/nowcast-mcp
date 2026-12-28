@@ -180,6 +180,8 @@ def main():
     fe = ranges("festivals.csv", "s", "e", extra=lambda r: int(r["y"]))
     regions("events.csv", ev)
     regions("festivals.csv", fe)
+    fc = ranges("festivals_city.csv", "s", "e", extra=lambda r: int(r["y"]))
+    regions("festivals_city.csv", [x for x in fc if " " in x["sigungu"]])      # 시로만 적힌 줄은 시군구가 아니라 뺌
     festival_fix()
     regions("facilities.csv", facilities())
     if errs:

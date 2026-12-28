@@ -7,6 +7,8 @@
     · 그 밖: s·e로 날짜를 바꾸고 주된 주(main_mon)를 표와 같은 규칙으로 다시 셈(table_main_week)
   · plan_s가 비어 있으면 계획에 없던 회차를 더함 — 같은 fid의 다른 회차에서 지역·이름을 가져옴(name 칸이 있으면 그 이름)
 festival.py·analysis.py·daily.py·servicedb.py가 모두 rows()로 읽어 같은 일정을 본다.
+- festivals_city.csv(0.9.0): 일반구가 있는 시의 축제 — 개최 계획에 시로만 적혀 빠졌던 것. 구를 알면 '○○시 ○○구', 모르면 '○○시'.
+  찾기·일정에만 쓴다(lookup_rows). 평소 값·판정 계산(rows)에는 넣지 않는다(시험해 보니 넣어도 더 잘 맞지 않음).
 """
 import csv
 import datetime as dt
@@ -15,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PLAN = HERE / "festivals.csv"
 FIX = HERE / "festival_fix.csv"
+CITY = HERE / "festivals_city.csv"
 
 _ROWS = None
 PROBLEMS = []
@@ -125,3 +128,18 @@ def rows():
             except Exception:
                 pass
     return _ROWS
+
+
+_LOOKUP = None
+
+
+def lookup_rows():
+    """찾기·일정용: rows() + 시 축제(city=1 표시). 같은 축제·같은 날이 이미 있으면 더하지 않음."""
+    global _LOOKUP
+    if _LOOKUP is None:
+        base = rows()
+        have = {(r["fid"], r["s"]) for r in base}
+        import citywide
+        extra = _read(CITY) if CITY.exists() and not citywide.paused() else []
+        _LOOKUP = base + [{**r, "city": "1"} for r in extra if (r["fid"], r["s"]) not in have]
+    return _LOOKUP

@@ -93,3 +93,5 @@ jobs:
         run: python tests/test_depop_history.py
       - name: 한국 날짜(0.7.7 — 앱 시계가 UTC여도 00–09시 경계)
         run: python tests/test_today_kst.py
+      - name: 시 전체 사람 수 시험(0.9.0)
+        run: python tests/test_citywide.py

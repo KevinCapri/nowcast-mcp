@@ -48,6 +48,23 @@ def names(db):
     return _cache["names"], _cache["known"]
 
 
+def cities(db):
+    """0.9.0: 일반구가 있는 시의 (시도, 시) 목록."""
+    import citywide
+    return sorted(citywide.cities(db))
+
+
+def _city(db, sd, sg):
+    """'수원시'·'수원'(시도는 줄임말도 됨) → [(시도, 시)]. 시군구 이름으로 못 풀 때만 부름."""
+    if not sg or " " in sg:
+        return []
+    want = {sg, sg + "시"}
+    hit = [c for c in cities(db) if c[1] in want]
+    if sd:
+        hit = [c for c in hit if c[0] == sd or codes.SIDO_SHORT.get(c[0], "") == sd or codes.SIDO_SHORT.get(c[0], "-") in sd]
+    return hit
+
+
 def _norm(s):
     return " ".join(str(s or "").split())
 
@@ -72,6 +89,9 @@ def resolve(db, sido, sigungu):
         if len(same_sido) == 1:
             return ("fixed", *same_sido[0])
         return ("many", hit)
+    city = _city(db, sd, sg)
+    if len(city) == 1:
+        return ("ok", sido, sigungu) if city[0] == (sido, sigungu) else ("fixed", *city[0])
     return None
 
 
@@ -93,6 +113,7 @@ def fix_args(db, name, args):
                 bn = names(db)[0]
                 hit = bn.get(sd) or (bn.get(sd + "군") or bn.get(sd + "시") or bn.get(sd + "구") or []
                                      if sd[-1:] not in "시군구" else [])
+                hit = hit or _city(db, "", sd)
                 r = ("fixed", *hit[0]) if len(hit) == 1 else None
             if r and r[0] == "fixed":
                 notes.append(f"'{x}' → '{r[1]} {r[2]}'")
