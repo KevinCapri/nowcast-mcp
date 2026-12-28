@@ -21,6 +21,7 @@ from pathlib import Path
 from statistics import median
 
 import analysis
+import citywide
 import mart
 
 HERE = Path(__file__).resolve().parent
@@ -121,6 +122,9 @@ def codes(db, sido, sigungu):
         r = db.execute("SELECT datalab FROM region_map WHERE sido=? AND sigungu=?", (sd, sg)).fetchone()
         if r and r[0]:
             out += r[0].split(",")
+    if not out:                                            # 0.9.0: 일반구가 있는 시의 '시 전체' 코드
+        c = citywide.get(db, sido, sigungu)
+        out = list(c["codes"]) if c else []
     return sorted(set(out))
 
 
@@ -262,6 +266,13 @@ def _nowcast_by_monday(db, sido, sigungu):
     return out
 
 
+def _city_nowcast(db, sido, gus):
+    """시 전체 추정의 계산 안에서만 쓰는 구 이동 합계(모든 구에 값이 있는 주만). 이용자에게는 내지 않음."""
+    each = [_nowcast_by_monday(db, sido, g) for g in gus]
+    both = set(each[0]).intersection(*each[1:]) if each else set()
+    return {m: (each[0][m][0], sum(e[m][1] for e in each)) for m in both}
+
+
 def _workdays(mon, hol):
     return 5 - sum(1 for i in range(5) if (mon + dt.timedelta(days=i)) in hol)
 
@@ -279,6 +290,8 @@ class Region:
         self.first, lastd = bounds(db, self.cs) if self.cs else (None, None)
         if since is None and lastd:
             since = lastd - dt.timedelta(days=800)
+        if since and citywide.get(db, sido, sigungu):      # 시 전체: 지난 설·추석 여러 번을 봐야 해서 더 앞부터
+            since = min(since, dt.date(2023, 3, 1))
         self.vis = visitors(db, self.cs, a=since) if self.cs else {}
         self.last = max(self.vis) if self.vis else None
         self._wf = {}
@@ -289,6 +302,17 @@ class Region:
         self.rw = analysis.reform_week(sido, sigungu)
         self.new_gu = (sido, sigungu) in analysis.REFORM_NEW_GU
         self.C = commute(sido, sigungu)
+        self.city = citywide.get(db, sido, sigungu)
+        if self.city:                                      # 0.9.0 시 전체: 구의 축제 날·이동·통근을 모아 시 값을 추정
+            gus = self.city["gus"]
+            self.evd = set(self.evd).union(*(event_days(analysis.canon(sido, g)) for g in gus))
+            try:
+                self.nc = {**self.nc, **_city_nowcast(db, sido, gus)}
+            except Exception:
+                pass
+            self.rw = analysis.REFORM_CITY.get(sigungu)    # 나뉜 앞뒤는 이동 기준이 달라 비율을 잇지 않음
+            cs = [commute(sido, g) for g in gus]
+            self.C = sum(cs) if all(cs) else None
 
     def wf(self, mon):
         if mon not in self._wf:
@@ -353,6 +377,37 @@ class Region:
             return False
         return self.nc[mon][1] / median(prev) - 1 > SURGE
 
+    def _lunar_main(self, mon):
+        """설·추석 연휴가 사흘 넘게 든 주인지(대체공휴일 하루만 걸친 주·두 주로 갈린 연휴는 아님)."""
+        return sum(is_lunar(mon + dt.timedelta(days=i), self.hol) for i in range(7)) >= 3
+
+    def _lunar_fix(self, mon):
+        """0.9.0 시 전체의 설·추석 주 보정(로그, 연휴가 사흘 넘게 든 주만): 그 시의 지난 설·추석 주마다 '그때까지 안 자료'로 낸 추정이 빗나간 만큼의 평균.
+        시는 명절에 해마다 비슷한 만큼 낮게 잡혀서(2023-09–2026-09 13곳: 오차 6.3% → 3.9%, 범위 안 85% → 100%).
+        판정과 같이 2023년 3월 뒤(analysis.START)만, 관광공사 값이 높게 나온 구간(KT_FROM–KT_TO)과 나뉘기 전 주는 쓰지 않음. 쓸 명절이 없으면 0."""
+        wm = _week_means(self.vis)
+        plain = [m for m in sorted(wm, reverse=True) if m in self.nc and self._plain(m)]
+        gaps = []
+        for past in sorted(wm):
+            if past >= mon or past not in self.nc or self.nc[past][0] < analysis.START or not self._lunar_main(past) or KT_FROM <= past <= KT_TO \
+                    or (self.rw and self.nc[past][0] < self.rw):
+                continue
+            xs = []
+            for m in plain:
+                if m >= past:
+                    continue
+                if self.rw and self.nc[m][0] < self.rw:
+                    break
+                v = self.nc[m][1] - self.C * _workdays(m, self.hol) / 7
+                if v > 0:
+                    xs.append(math.log(wm[m] / v))
+                if len(xs) == RATIO_WEEKS:
+                    break
+            v = self.nc[past][1] - self.C * _workdays(past, self.hol) / 7
+            if len(xs) == RATIO_WEEKS and v > 0:
+                gaps.append(math.log(wm[past] / v) - sum(xs) / len(xs))
+        return sum(gaps) / len(gaps) if gaps else 0.0
+
     def week_estimate(self, mon):
         """그 주 하루 평균 추정과 종류. 없으면 None."""
         if mon not in self.nc:
@@ -365,6 +420,8 @@ class Region:
         if (f["lunar"] or f["yearend"]) and b is not None and self.C:
             visit = N - self.C * _workdays(mon, self.hol) / 7
             est = math.exp(b) * visit if visit > 0 else math.exp(a) * N
+            if visit > 0 and getattr(self, "city", None) and self._lunar_main(mon):
+                est *= math.exp(self._lunar_fix(mon))
         else:
             est = math.exp(a) * N
         if f["lunar"]:
@@ -504,6 +561,11 @@ def station(db, sido, sigungu):
             return None
         if r:
             return r
+    c = citywide.get(db, sido, sigungu)                    # 0.9.0 시 전체: 구들이 가장 많이 쓰는 관측소
+    if c:
+        xs = [x for x in (station(db, sido, g) for g in c["gus"]) if x]
+        if xs:
+            return max(xs, key=lambda x: (sum(y[0] == x[0] for y in xs), -xs.index(x)))
     return None
 
 

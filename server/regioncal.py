@@ -124,7 +124,8 @@ def region_calendar(db, sido, sigungu, start, end=""):
             ev.append({"종류": "공휴일·연휴", "이름": ", ".join(sorted(set(h[2].split(",")))),
                        "출처": "한국천문연구원 특일 정보"})
         for f in safe.call("축제(일정)", festival.in_week, sido, sigungu, mon, hd_all, default=[]) or []:
-            ev.append({"종류": "축제", "이름": f["축제"], "기간": f["기간"], "출처": "문화체육관광부 지역축제 개최 계획, 언론 보도"})
+            ev.append({"종류": "축제", "이름": f["축제"], "기간": f["기간"], "출처": "문화체육관광부 지역축제 개최 계획, 언론 보도",
+                       **{k: f[k] for k in ("열린 곳", "날짜 근거") if k in f}})
         for b in safe.call("대형 행사(일정)", bigevents.in_range, sido, sigungu, mon, sun, default=[]) or []:
             ev.append({"종류": f"대형 행사({b['종류']})", "이름": b["이름"], "기간": f"{b['시작']}–{b['끝']}",
                        "출처": "정부·주최 측 발표와 보도"})

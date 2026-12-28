@@ -46,6 +46,9 @@ CASES = [
     ('compare_past_years', {"sido": "강원특별자치도", "sigungu": "화천군", "period": "2026.01.2주차"}),
     ('compare_past_years', {"sido": "경상북도", "sigungu": "경주시", "period": "2025.10.1주차"}),
     ('compare_past_years', {"sido": "서울특별시", "sigungu": "강남구", "period": "2019.03.1주차"}),
+    # 0.9.0 시 전체(구가 있는 시를 시 이름으로)
+    ('analyze_period', {"sido": "경기도", "sigungu": "수원시", "period": "2025-10-18~2025-10-19"}),
+    ('compare_past_years', {"sido": "경상남도", "sigungu": "창원시", "period": "2025.10.1주차"}),
 ]
 KEYS = ["판정", "평소 출렁임의 몇 배", "평소 대비 변화(%)", "최종 변화(%)", "판정에 쓴 방식", "프로야구 홈경기 몫 추정(%)",
         "error"]

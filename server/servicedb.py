@@ -65,6 +65,9 @@ def fingerprint():
     for p in sorted(list(HERE.glob("*.py")) + list(HERE.glob("*.csv")) + list(HERE.glob("*.json"))):
         h.update(p.name.encode())
         h.update(p.read_bytes())
+    import citywide
+    if citywide.paused():                     # 끄면 미리 만든 표도 시 축제 없이 다시 만듦
+        h.update(b"citywide off")
     return h.hexdigest()[:16]
 
 
