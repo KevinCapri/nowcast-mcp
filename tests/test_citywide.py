@@ -84,6 +84,19 @@ assert "구 이름으로" in S.compare_regions("2026-10-05~2026-10-11", ["경기
 r = S.compare_past_years("경기도", "수원시", "2026-10-07")
 assert [x["하루 평균 외지인(관광공사, 명)"] for x in r["비교한 주"]] == [3800] * 3, r
 assert S.describe_region("경기도", "수원시")["평소 하루 외지인(관광공사, 최근 1년)"]["평일 하루 평균(명)"] == 3500
+# 나뉘기 전 이동 자료가 남은 시(화성시·부천시): 옛 이동 자료로 낸 칸은 빼고 사람 수·인구만. 구 결과는 그대로
+keep = S.analysis.series, S._profile, S.analysis.region_table
+wks = [{"wo": 202401 * 10 + 1, "dev": 0.05, "final": 0.04, "verdict": "많음", "hol": 0}]
+S.analysis.series = lambda *a, **k: [("2024.01.1주차", 2024011, 100.0)]
+S._profile = lambda *a: {"주민등록인구(명, 공표)": 700000, S.INTENSITY: 0.46}
+S.analysis.region_table = lambda db, sido, *sg: {S.analysis.canon(sido, x): {"weeks": wks} for x in sg}
+old_cells = ("달마다 평소 대비(%, 주차 이름의 달, 연휴 주 뺌)", "설·추석 주 평소 대비(%)", "평소보다 많았던 때가 되풀이되는지", "읽는 법")
+r = S.describe_region("경기도", "수원시")
+assert r["지역 성격"] == {"주민등록인구(명, 공표)": 700000} and not any(k in r for k in old_cells), r
+assert "구마다 볼 것" in r["시 전체 안내"] and r["평소 하루 외지인(관광공사, 최근 1년)"], r
+r = S.describe_region("경기도", "수원시 장안구")
+assert r["지역 성격"][S.INTENSITY] == 0.46 and old_cells[0] in r and "읽는 법" in r, r
+S.analysis.series, S._profile, S.analysis.region_table = keep
 # ⑥
 for r in (S.get_trend("경기도", "수원시"), S.find_peak_periods("경기도", "수원시"), S.get_events("경기도", "수원시", "2026-10"),
           S.forecast_period("경기도", "수원시", period="2027-01-12"), S.get_population("경기도", "수원시", "2026-09")):

@@ -2974,6 +2974,8 @@ def describe_region(sido: Sido, sigungu: Sigungu) -> dict:
         out["시 전체 안내"] = citywide.note(sigungu) + f" 외부 유입 강도·달마다 평소 대비는 구마다 볼 것({citywide.short(city['gus'])})."
     with timing.step("지역 성격"):
         prof = None if city and not analysis.series(db, sido, sigungu) else _profile(sido, sigungu)
+    if prof and city:                                      # 화성시·부천시: 이동 자료가 구로 나뉘기 전에서 끊겨 '최근 8주'가 옛 값이라 뺌
+        prof = {k: v for k, v in prof.items() if k != INTENSITY}
     if prof:
         out["지역 성격"] = prof
     cs = safe.call("데이터랩 코드(지역 모습)", daily.codes, db, sido, sigungu, default=[])
@@ -2990,7 +2992,7 @@ def describe_region(sido: Sido, sigungu: Sigungu) -> dict:
     look = _visit_look(sido, sigungu)
     if look:
         out["이 지역 평소 방문 모습"] = look
-    tb = safe.call("판정 표(지역 모습)", analysis.region_table, db, sido, sigungu, default={}) or {}
+    tb = {} if city else safe.call("판정 표(지역 모습)", analysis.region_table, db, sido, sigungu, default={}) or {}
     ws = (tb.get(analysis.canon(sido, sigungu)) or {}).get("weeks", [])
     if ws:
         from statistics import median as _med
@@ -3011,8 +3013,9 @@ def describe_region(sido: Sido, sigungu: Sigungu) -> dict:
         if strong:
             out["평소보다 많았던 때가 되풀이되는지"] = ("있음(서로 다른 두 해 이상 같은 때 '많음' 이상)"
                                        if analysis.repeats([w["wo"] for w in strong]) else "없음")
-    out["읽는 법"] = ("'달마다 평소 대비'는 그 달 주들이 직전 8주 평소보다 보통 몇 % 달랐는지의 가운데값이다(여러 해). "
-                   "'외부 유입 강도'는 이동 건수, '하루 외지인'은 관광공사 사람 수라 섞지 말 것.")
+    if not city:                                           # 시 전체에는 아래 칸들이 없음
+        out["읽는 법"] = ("'달마다 평소 대비'는 그 달 주들이 직전 8주 평소보다 보통 몇 % 달랐는지의 가운데값이다(여러 해). "
+                       "'외부 유입 강도'는 이동 건수, '하루 외지인'은 관광공사 사람 수라 섞지 말 것.")
     return _answer(out, "judge", SOURCE + " / 날짜별 방문자: 한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정)", calc=True)
 
 
