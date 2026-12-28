@@ -86,7 +86,7 @@ assert [x["하루 평균 외지인(관광공사, 명)"] for x in r["비교한 �
 assert S.describe_region("경기도", "수원시")["평소 하루 외지인(관광공사, 최근 1년)"]["평일 하루 평균(명)"] == 3500
 # 나뉘기 전 이동 자료가 남은 시(화성시·부천시): 옛 이동 자료로 낸 칸은 빼고 사람 수·인구만. 구 결과는 그대로
 keep = S.analysis.series, S._profile, S.analysis.region_table
-wks = [{"wo": 202401 * 10 + 1, "dev": 0.05, "final": 0.04, "verdict": "많음", "hol": 0}]
+wks = [{"wo": 202401 * 10 + 1, "dev": 0.05, "final": 0.04, "verdict": "많음", "hol": 0, "suspect": False, "ratio": 2.5}]
 S.analysis.series = lambda *a, **k: [("2024.01.1주차", 2024011, 100.0)]
 S._profile = lambda *a: {"주민등록인구(명, 공표)": 700000, S.INTENSITY: 0.46}
 S.analysis.region_table = lambda db, sido, *sg: {S.analysis.canon(sido, x): {"weeks": wks} for x in sg}
