@@ -722,7 +722,7 @@ def get_metadata() -> dict:
             "rank_regions(많이 오는 곳 순위), compare_same_week → compare_past_years, estimate_life_pop → get_population, forecast_festival → forecast_period(앞날)·"
             "check_festival_visitors(지난 회차), get_region_calendar → get_events. 새로 생김: check_festival_visitors·compare_regions·describe_region. "
             "빠짐: 빠져나간 이동(유출) 조회.",
-            "2027-01 구가 있는 시(수원·창원 등)를 시 이름으로 물으면 시 전체 사람 수(한국관광공사 시 값, 최근 약 한 달은 추정 범위)로 답함. "
+            "2026-12 구가 있는 시(수원·창원 등)를 시 이름으로 물으면 시 전체 사람 수(한국관광공사 시 값, 최근 약 한 달은 추정 범위)로 답함. "
             "이동 건수는 구마다만 보여 주고 시 합계는 내지 않음(더하면 같은 시 안에서 오간 이동까지 섞임). 개최 계획에 시로만 적혀 빠져 있던 축제를 더하고, "
             "2025년 축제 14회차의 날짜를 실제로 열린 날로 고침(그 지역의 평소 값·판정이 조금 바뀔 수 있음). 판정 방식은 그대로.",
             "판정 방식이 바뀌면 이 목록에 날짜와 함께 적는다. 예전에 인용된 판정과 지금 판정이 다르면 이 이력과 원자료 소급 수정을 먼저 의심할 것.",
