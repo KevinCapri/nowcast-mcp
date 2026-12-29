@@ -98,10 +98,28 @@ def _codes(db, sido, sigungu, col):
 # 값은 DB에서 읽던 것과 같다(같은 SUM을 코드·항목별로 미리 해 둔 것). 아직 안 올라왔거나 모르는 조건이면 전처럼 DB에서 읽는다.
 KOSIS_TABLES = ("kosis_life_pop", "kosis_reg_pop", "kosis_foreigners", "kosis_commute", "kosis_migration")
 _MEM = {}
+_FILLED = None                       # {(코드, 달)} KOSIS에 없어 행정안전부 엑셀 값으로 채운 줄(pipeline/load_kosis.py)
+MOIS = "행정안전부 「인구감소지역 생활인구 산정 결과」"
+
+
+def _read_filled(db):
+    try:
+        return {(str(c), str(p)) for c, p in db.execute("SELECT C1, PRD_DE FROM kosis_life_pop WHERE ITM_NM LIKE '%행정안전부%'")}
+    except Exception:
+        return set()
+
+
+def filled_months(db, sido, sigungu):
+    """이 지역에서 행정안전부 값으로 채운 달들."""
+    rows = _read_filled(db) if _FILLED is None else _FILLED
+    codes = set(map(str, _codes(db, sido, sigungu, "life_pop"))) if rows else ()
+    return {p for c, p in rows if c in codes}
 
 
 def load_memory(db):
     """KOSIS 표 5개와 지역 연결표를 한 번에 읽어 메모리에 둔다. 자료가 바뀌면 다시 부른다. 읽은 표 수를 돌려준다."""
+    global _FILLED
+    _FILLED = _read_filled(db)
     _fit_mem.clear()                 # 0.6.5: 새 자료로 미공표 지역 공식을 다시 맞추게
     new = {}
     for t in KOSIS_TABLES:
@@ -291,7 +309,7 @@ def estimate(db, sido, sigungu, ym, force=False):
     live = _by_period(db, "kosis_life_pop", lp_codes, "AND ITM_ID='T001'")
     if ym in live and not force:
         return {"지역": f"{sido} {sigungu}", "달": ym, "공표된 생활인구": round(live[ym]), "공표": release_info(ym, db),
-                "안내": "이미 공표된 달이라 추정하지 않는다. 공표 값(국가데이터처 생활인구, KOSIS)을 그대로 쓸 것."}
+                "안내": "이미 공표된 달이라 추정하지 않는다. 공표 값(" + (MOIS if ym in filled_months(db, sido, sigungu) else "국가데이터처 생활인구, KOSIS") + ")을 그대로 쓸 것."}
     if live and len(live) < MIN_MONTHS and not force:
         return _just_started(estimate_unpublished(db, sido, sigungu, ym), min(live), len(live), ym, db)
     move = _move_month(db, sido, sigungu)

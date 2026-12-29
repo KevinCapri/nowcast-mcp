@@ -2037,6 +2037,9 @@ def get_population(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
     if not city and not analysis.series(db, sido, sigungu):
         return {"error": "지역을 찾지 못함. list_regions로 시도·시군구 이름을 확인할 것."}
     src = "생활인구·주민등록인구·등록외국인: 국가데이터처·행정안전부·법무부(KOSIS) / " + SOURCE.removeprefix("출처: ")
+    fm = sorted(m for m in safe.call("채운 달", lifepop.filled_months, db, sido, sigungu, default=()) if ym <= m <= (ye or ym))
+    if fm:                                    # KOSIS에 없어 행정안전부 엑셀 값으로 채운 달
+        src = f"{', '.join(f'{m[:4]}-{m[4:]}' for m in fm)} 생활인구: {lifepop.MOIS} / " + src
     if city:                                  # 0.9.1: 구마다 + 합계
         r = lifepop.estimate_city(db, sido, sigungu, city["gus"], ym, ye or ym)
     elif (ye and ye != ym) or with_estimate:

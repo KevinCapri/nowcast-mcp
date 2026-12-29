@@ -71,6 +71,8 @@ jobs:
         run: python tests/test_lifepop_range.py
       - name: 생활인구를 새로 공표한 지역 시험
         run: python tests/test_new_lifepop_region.py
+      - name: 생활인구 빠진 지역 채우기 시험
+        run: python tests/test_lifepop_fill.py
       - name: 생활인구 공표일(보도계획) 시험
         run: python tests/test_release_plan.py
       - name: 전통시장 장날 자료(API) 시험
