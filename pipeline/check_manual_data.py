@@ -155,6 +155,15 @@ def commute():
                 raise ValueError
         except ValueError:
             err("commute.csv", i, "commute_in은 0보다 큰 수")
+    for i, r in enumerate(rows("commuters.csv"), 2):
+        try:
+            if float(r["commute"]) <= 0 or float(r["school"]) < 0:
+                raise ValueError
+        except ValueError:
+            err("commuters.csv", i, "commute는 0보다 큰 수, school은 0 이상")
+    for i, r in enumerate(rows("region_pos.csv"), 2):
+        if not (33 <= float(r["lat"]) <= 39 and 124 <= float(r["lon"]) <= 132):
+            err("region_pos.csv", i, "좌표가 한국 밖")
     return []      # 옛 이름(개편 전 인천 중구 등)도 지난 주 계산에 쓰여 지역 검사는 하지 않음
 
 

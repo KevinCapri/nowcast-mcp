@@ -539,17 +539,16 @@ def build():
     con.commit()
     step("M10 비교표", t, rows=len(wob))
 
-    # M11 미공표 지역 생활인구 공식(세 방법)
+    # M11 미공표 지역 생활인구 공식
     _phase("M11")
     t = time.time()
     con.execute("CREATE TABLE m11_fit(method, v)")
-    for meth in ("dl", "sub", "nc"):
-        try:
-            con.execute("INSERT INTO m11_fit VALUES(?,?)", (meth, _j(lifepop._fit_build(db, meth))))
-        except Exception as e:
-            problems.append(f"M11 {meth} 실패 {e!r}")
+    try:
+        con.execute("INSERT INTO m11_fit VALUES(?,?)", ("all", _j(lifepop._fit_build(db))))
+    except Exception as e:
+        problems.append(f"M11 실패 {e!r}")
     con.commit()
-    step("M11 생활인구 공식", t, rows=3)
+    step("M11 생활인구 공식", t, rows=1)
 
     # 몰래 대조: 마트 값이 지금 서비스가 쓰는 길(기간 순위 표·지역 성격)과 같은지
     _phase("대조")
