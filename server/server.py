@@ -96,7 +96,7 @@ live = _ThreadDB(DB, pick=lambda: livecopy.pick(DB))   # 날씨·자료 현황�
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.9.0"
+VERSION = "0.9.2"
 TOOLS_CHANGED = "2026-12-22"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
@@ -2086,6 +2086,10 @@ def _festival_place(sido, sigungu, name, p=None, past=False):
         return sido, sigungu, None
     if not citywide.get(db, sido, sigungu) and festival.find(sido, sigungu, name):
         return sido, sigungu, None
+    near = festival.find_metro(sido, sigungu, name)
+    if near:
+        a, b = safe.call("지금 이름(축제 지역)", analysis.current_name, db, *near, default=near) or near
+        return a, b, f"'{name}'은(는) {sigungu} 목록에 없고 {a} {b}에 올라 있어 그 지역으로 보았다."
     groups = festival.find_city(sido, sigungu, name)
     if len(groups) != 1:
         return sido, sigungu, None

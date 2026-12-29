@@ -138,7 +138,30 @@ def find_city(sido, sigungu, name=""):
         for r in sorted(v, key=lambda r: (r["s"], r["fid"])):
             seen.setdefault((r["s"], r["e"]), r)
         out[k] = list(seen.values())
+    if name and len(out) > 1:                            # 이름이 똑같은 축제가 있으면 비슷한 이름은 뺌(고양행주문화제 · 고양행주한우 숯불구이축제)
+        q = _plain(name, city)
+        same = {k: v for k, v in out.items() if any(_plain(r["name"], city) == q for r in v)}
+        out = same or out
     return out
+
+
+def _plain(name, city):
+    """연도·회차·시 이름만 뗀 이름(끝의 '축제'·'문화제'는 그대로)."""
+    s = norm(name).lower()
+    for w in sorted(_region_words(city), key=len, reverse=True):
+        if s.startswith(w) and len(s) > len(w) + 2:
+            return s[len(w):]
+    return s
+
+
+def find_metro(sido, sigungu, name):
+    """특별시·광역시에서 그 구에 없는 축제를 같은 시의 다른 구에서 찾음 — 핵심어가 똑같은 축제가 한 구에만 있을 때만 (시도, 구). 아니면 None."""
+    sd = A.canon(sido, sigungu)[0]
+    if not name or not sd.endswith(("특별시", "광역시")) or find(sido, sigungu, name):
+        return None
+    hit = {(r["sido"], r["sigungu"]) for r in FEST if r["sido"] == sd and r["sigungu"] != sigungu
+           and len(q := core(name, _region_words(r["sigungu"]))) >= 3 and core(r["name"], _region_words(r["sigungu"])) == q}
+    return next(iter(hit)) if len(hit) == 1 else None
 
 
 def _find(sido, sigungu, name=""):

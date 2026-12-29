@@ -7,6 +7,8 @@
     · 그 밖: s·e로 날짜를 바꾸고 주된 주(main_mon)를 표와 같은 규칙으로 다시 셈(table_main_week)
   · plan_s가 비어 있으면 계획에 없던 회차를 더함 — 같은 fid의 다른 회차에서 지역·이름을 가져옴(name 칸이 있으면 그 이름)
 festival.py·analysis.py·daily.py·servicedb.py가 모두 rows()로 읽어 같은 일정을 본다.
+    같은 fid가 표에 아예 없으면(목록에서 빠진 축제) name·sido·sigungu를 모두 넣어야 함
+- festival_join.csv: 해마다 이름이 달라 둘로 나뉜 같은 축제 — fid를 to로 바꿔 하나로 이음(고침보다 먼저)
 - festivals_city.csv(0.9.0): 일반구가 있는 시의 축제 — 개최 계획에 시로만 적혀 빠졌던 것. 구를 알면 '○○시 ○○구', 모르면 '○○시'.
   찾기·일정에만 쓴다(lookup_rows). 평소 값·판정 계산(rows)에는 넣지 않는다(시험해 보니 넣어도 더 잘 맞지 않음).
 """
@@ -18,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 PLAN = HERE / "festivals.csv"
 FIX = HERE / "festival_fix.csv"
 CITY = HERE / "festivals_city.csv"
+JOIN = HERE / "festival_join.csv"
 
 _ROWS = None
 PROBLEMS = []
@@ -55,6 +58,19 @@ def table_main_week(s, e):
 def _read(p):
     with open(p, encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def join(plan, table):
+    """이름만 바뀐 같은 축제를 한 fid로. 같은 해가 두 번 생기면 그 줄은 잇지 않음."""
+    out = [dict(r) for r in plan]
+    for x in table:
+        a, b = x["fid"], x["to"]
+        ya, yb = ({r["y"] for r in out if r["fid"] == k} for k in (a, b))
+        if ya and yb and not ya & yb:
+            for r in out:
+                if r["fid"] == a:
+                    r["fid"] = b
+    return out
 
 
 def build(plan, fix):
@@ -95,8 +111,11 @@ def build(plan, fix):
                     r["sido"], r["sigungu"] = pl
             else:
                 base = [r for r in out if r["fid"] == k[0]]
-                if not base:
-                    raise ValueError("같은 축제(fid)의 다른 회차가 없어 지역·이름을 모름")
+                if not base:                      # 목록에 없던 축제: 이름·지역을 모두 적은 줄만
+                    pl = place(x)
+                    if not (pl and x.get("name")):
+                        raise ValueError("같은 축제(fid)의 다른 회차가 없어 지역·이름을 모름")
+                    base = [{"fid": k[0], "y": k[1], "name": x["name"], "sido": pl[0], "sigungu": pl[1]}]
                 if k in idx and k not in drop and not any(
                         (f.get("fid"), f.get("y")) == k and f.get("cancel") == "1" for f in fix):
                     raise ValueError("이미 있는 회차 — 고칠 거면 plan_s를 넣을 것")
@@ -118,7 +137,7 @@ def rows():
     global _ROWS
     if _ROWS is None:
         fix = _read(FIX) if FIX.exists() else []
-        _ROWS, bad = build(_read(PLAN), fix)
+        _ROWS, bad = build(join(_read(PLAN), _read(JOIN) if JOIN.exists() else []), fix)
         PROBLEMS[:] = bad
         if bad:
             try:
