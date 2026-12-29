@@ -2089,7 +2089,7 @@ def _festival_place(sido, sigungu, name, p=None, past=False):
     near = festival.find_metro(sido, sigungu, name)
     if near:
         a, b = safe.call("지금 이름(축제 지역)", analysis.current_name, db, *near, default=near) or near
-        return a, b, f"'{name}'은(는) {sigungu} 목록에 없고 {a} {b}에 올라 있어 그 지역으로 보았다."
+        return a, b, f"'{name}': {sigungu} 목록에는 없고 {a} {b}에 올라 있어 그 지역으로 보았다."
     groups = festival.find_city(sido, sigungu, name)
     if len(groups) != 1:
         return sido, sigungu, None
