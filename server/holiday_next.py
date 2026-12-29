@@ -12,6 +12,7 @@ import period as PD
 
 KEY = "지난 해 그날(하루 값)"
 HOW_KEY = "그날 값 읽는 법"
+WHEN_KEY = "물은 때"
 FLAT = "방문자(관광공사, 명)"
 PCT = "평소 같은 요일보다(%, +는 많음, -는 적음)"
 NAMES = {"설날": "설", "기독탄신일": "크리스마스", "1월1일": "새해 첫날"}      # 달력 이름 → 말하는 이름
@@ -38,6 +39,23 @@ def asked(p, left, cal):
         if a.isoformat() <= r[0] <= b.isoformat() and codes.week_order(dt.date.fromisoformat(r[0])) in left:
             out += [(k, int(r[0][:4])) for k in (r[5] or "").split(",") if k in known and (k, int(r[0][:4])) not in out]
     return out
+
+
+def when(hits, cal, today):
+    """물은 명절·공휴일이 며칠인지 한 줄. 없으면 AI가 연휴 첫날을 설날이라 부르는 일이 있음."""
+    out = []
+    for key, year in hits:
+        h = PD._holiday(key, year, cal, today)
+        if not h:
+            continue
+        a, b, day = h[2:5]
+        name, ko = NAMES.get(key, key), lambda d: f"{d.month}월 {d.day}일({daily.WD[d.weekday()]})"
+        if a == b:
+            out.append(f"{year}년 {name} {ko(day)}")
+        else:
+            end = ko(b) if a.month != b.month else f"{b.day}일({daily.WD[b.weekday()]})"
+            out.append(f"{year}년 {name} 연휴 {ko(a)}–{end}, {name} 당일 {ko(day)}")
+    return " / ".join(out)
 
 
 def rows(db, sido, sigungu, hits, cal, today):

@@ -2275,7 +2275,7 @@ def _with_holiday(r, sido, sigungu, p, left):
     if not rows:
         return r
     tips = [x.replace("(축제 주는 forecast_period에 축제 이름으로)", "") for x in r.get("앞날 참고", [])]
-    body = {"외지인이란": OUTSIDER_MEANING, holiday_next.KEY: rows, holiday_next.HOW_KEY: holiday_next.HOW, **_strip_head(r),
+    body = {holiday_next.WHEN_KEY: holiday_next.when(hits, cal, kst.today()), "외지인이란": OUTSIDER_MEANING, holiday_next.KEY: rows, holiday_next.HOW_KEY: holiday_next.HOW, **_strip_head(r),
             "앞날 참고": [holiday_next.TIP] + tips}
     out = _answer(body, "judge", "한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정) / " + SOURCE.removeprefix("출처: "), calc=True)
     # 하루 값부터 말해야 하므로 '판정 말로 시작' 규칙은 뺀다(둘이 어긋남)
