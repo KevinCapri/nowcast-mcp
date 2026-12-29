@@ -96,7 +96,7 @@ live = _ThreadDB(DB, pick=lambda: livecopy.pick(DB))   # 날씨·자료 현황�
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 TOOLS_CHANGED = "2026-12-22"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
@@ -443,6 +443,7 @@ def _keys(x, out=None):
 def _marks(txt):
     """값으로만 알 수 있는 표지(여러 해·연휴 주·프로야구). 결과 글 전체에서 한 번 봄."""
     m = set()
+    txt = re.sub(r'"공휴일": "(?:[^"]*,)?(?:설날|추석) 연휴(?:,[^"]*)?"', "", txt)   # 날짜 줄의 '추석 연휴' 표시는 '연휴 주' 표지가 아님
     if "연휴" in txt or "설·추석" in txt:
         m.add("연휴")
     if "프로야구" in txt:
@@ -2166,7 +2167,7 @@ def _city_festival_check(sido, sigungu, name, p):
     r = done[-1]
     out = {"축제": r["name"], "지역": f"{sido} {sigungu} 전체", "본 회차": f"{r['s']}–{r['e']}",
            "시 전체 안내": f"이 축제가 어느 구에서 열렸는지는 이 서비스에 없어 {sigungu} 전체 사람 수로 보여 준다. "
-                       "시 전체는 커서 축제 하나의 영향이 작게 보일 수 있다 — '축제 효과가 없었다'고 말하지 말 것. " + citywide.note(sigungu)}
+                       "시 전체는 커서 축제 하나의 영향이 작게 보일 수 있다 — '축제 효과가 없었다'고 말하지 말 것. " + citywide.note_daily(sigungu)}
     D = get_datalab_daily(sido, sigungu, r["s"], r["e"], "외지인")
     if "error" in D:
         out["날짜별 외지인"] = "없음 — " + D["error"]
@@ -2439,7 +2440,7 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
     city = citywide.get(db, sido, sigungu)
     if city:
         out["지역"] += " 전체"
-        out["시 전체 안내"] = citywide.note(sigungu)
+        out["시 전체 안내"] = citywide.note_daily(sigungu) if kind == "외지인" else citywide.note(sigungu)
     if kind == "외지인":
         out["외지인이란"] = OUTSIDER_MEANING
     first, dl = daily.bounds(db, cs, div)
@@ -2535,7 +2536,7 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
             d += dt.timedelta(days=1)
             continue
         if d in hol:
-            row["공휴일"] = hol[d]
+            row["공휴일"] = daily.holiday_label(d, hol)
         if d in wx:
             row["날씨"] = wx[d]
         rows.append(row)
@@ -2606,6 +2607,7 @@ def _city_week(sido, sigungu, city, wo):
     if "error" in D:
         return D
     D = _strip_head(D)
+    D["시 전체 안내"] = citywide.note(sigungu)             # 한 주는 아래 '주의'와 구마다 판정이 말하는 법을 맡음
     tb = safe.call("판정 표(시 전체)", analysis.region_table, db, sido, *city["gus"], default={}) or {}
     gu = []
     for g in city["gus"]:

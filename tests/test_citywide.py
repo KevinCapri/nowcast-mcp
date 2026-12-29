@@ -64,6 +64,11 @@ r = S.analyze_period("경기도", "2026-10-05~2026-10-11", "수원시")
 assert "error" not in r, r
 assert [x["방문자(관광공사, 명)"] for x in r["data"]] == [3500] * 5 + [4550] * 2, r["data"]
 assert "시 전체 안내" in r and r["지역"] == "경기도 수원시 전체"
+# 날짜별 결과에는 말하는 법이 붙고(시 전체에 '많음' 판정 없음), 한 주·외국인은 겹쳐 세는 까닭만
+SAY = "수원시 전체에는 없다"
+assert SAY in r["시 전체 안내"], r["시 전체 안내"]
+assert SAY not in S.analyze_period("경기도", "2026.10.2주차", "수원시")["시 전체 안내"]
+assert SAY not in S.compare_past_years("경기도", "수원시", "2026-10-07")["시 전체 안내"]
 # ③
 r = S.analyze_period("경기도", "2026-11-16~2026-11-22", "수원시")
 est = [x for x in r["data"] if "추정 아래·위(명)" in x]
@@ -113,6 +118,7 @@ r = S.check_festival_visitors("경기도", "수원시 장안구", "수원재즈�
 assert r["지역"] == "경기도 수원시 영통구" and r["본 회차"].startswith("2025-09-19"), r
 r = S.check_festival_visitors("경기도", "성남시", "성남페스티벌")
 assert r["지역"] == "경기도 성남시 전체" and r["본 회차"] == "2026-10-23–2026-10-25" and len(r["날짜별 외지인"]) == 3, r
+assert "성남시 전체에는 없다" in r["시 전체 안내"], r
 assert "회차별 이동(주된 주, 평소 대비)" not in r and "2025-09-19–2025-09-28" in txt(r)
 r = S.check_festival_visitors("경기도", "성남시 중원구", "성남페스티벌", "2025")
 assert r["지역"] == "경기도 성남시 전체" and r["본 회차"].startswith("2025-09-19"), r
