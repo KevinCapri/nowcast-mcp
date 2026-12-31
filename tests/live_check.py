@@ -25,10 +25,7 @@ TOL = 0.3
 # 0.8.x 결과 틀: 결과 끝 '서비스 도구'는 Tool 정보가 바뀐 뒤 14일만 붙음(평소엔 get_metadata) — 빠져도 문제로 치지 않음
 GONE_OK = {"서비스 도구"}
 PUBLISHED = "공표된 생활인구"
-<<<<<<< Updated upstream
-=======
 ESTIMATED = {"추정에 쓴 비율", "추정에 쓴 배율"}      # 추정한 달에만 있는 칸(0.9.1에서 이름이 바뀜)
->>>>>>> Stashed changes
 
 
 def call(name, args, tries=3):
@@ -81,11 +78,7 @@ def compare(base, now):
         gone = set(b.get("keys", [])) - set(n.get("keys", [])) - GONE_OK
         new = set(n.get("keys", [])) - set(b.get("keys", []))
         # 추정하던 달의 생활인구가 공표되면 추정 칸이 공표 값으로 바뀜 — 자료가 들어온 것이라 문제로 치지 않음
-<<<<<<< Updated upstream
-        if k.startswith("get_population") and PUBLISHED in new and "추정에 쓴 비율" in gone:
-=======
         if k.startswith("get_population") and PUBLISHED in new and gone & ESTIMATED:
->>>>>>> Stashed changes
             info.append(f"{k}: 추정하던 달이 공표됨 — 사례의 달을 다음 분기로 옮길 것")
             continue
         if gone:
