@@ -97,3 +97,5 @@ jobs:
         run: python tests/test_today_kst.py
       - name: 시 전체 사람 수 시험(0.9.0)
         run: python tests/test_citywide.py
+      - name: 배포 뒤 확인의 비교 규칙 시험
+        run: python tests/test_live_compare.py
