@@ -24,6 +24,7 @@ import regioncal
 import bigevents
 import feedback
 import festival
+import holiday_next
 import sunrise
 import facility
 import tourism
@@ -96,7 +97,7 @@ live = _ThreadDB(DB, pick=lambda: livecopy.pick(DB))   # 날씨·자료 현황�
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.9.0"
+VERSION = "0.9.3"
 TOOLS_CHANGED = "2026-12-22"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
@@ -203,12 +204,13 @@ DAY_KEYS = ("data", "날짜별", "dates", "일정", "날마다")
 LIFE_EST_KEYS = ("추정 생활인구", "추정 체류인구", "추정 범위(명", "넓은 범위(명")   # get_population 추정 칸(한 달·여러 달 이름이 다름)
 TREND_RULE = ("여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). "
               "해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.")
+VERDICT_FIRST_RULE = ("첫 문장부터 판정 말(평소 대비 몇 %, '평소 수준'·'조금 많음' 같은 단계)로 시작할 것. '사람이 더 왔다·덜 왔다'처럼 "
+                      "사람 수로 바꾸거나 단정하는 말로 시작하지 말 것.")
 RULE_TABLE = [
     # 건·명
     dict(text=COUNT_RULE, keys=COUNT_KEYS + ("유입 대비 증감",), tools=("compare_regions", "compare_past_years")),
     # 판정
-    dict(text="첫 문장부터 판정 말(평소 대비 몇 %, '평소 수준'·'조금 많음' 같은 단계)로 시작할 것. '사람이 더 왔다·덜 왔다'처럼 "
-              "사람 수로 바꾸거나 단정하는 말로 시작하지 말 것.", keys=("판정",)),
+    dict(text=VERDICT_FIRST_RULE, keys=("판정",)),
     dict(text="판정은 결과의 '판정 말하는 법'·'판정 풀이' 문장대로 말할 것: % 먼저, '배수'(평소 등락의 몇 배)는 숫자 대신 판정 단계별 말로 "
               "('3.5배'는 '3.5배로 늘었다'로 잘못 읽힌다). '" + MULT + "' 칸은 이용자가 배수를 직접 물을 때만 소수 한 자리 그대로 말할 것"
               "(1.9를 '약 2배'로 반올림하면 판정 기준과 어긋나 보인다). %를 직접 배로 바꾸지 말고, 문장에 '(평소의 약 N배)'가 있으면 그대로 말할 것. " + analysis.STAGE_RULE,
@@ -2261,7 +2263,25 @@ def forecast_period(sido: Sido, sigungu: Sigungu,
         notes.append(f"'{p['이름']}' 기간이 여러 주라 {analysis.date_ko(wo)}(그날이 든 주)로 대표해 비교했다.")
     if notes:
         r = {**r, "주의": notes + r.get("주의", [])}
-    return r
+    return safe.call("지난 해 그날", _with_holiday, r, sido, sigungu, p, left, default=r) or r
+
+
+def _with_holiday(r, sido, sigungu, p, left):
+    """앞날 답에 지난 해들 명절·공휴일 그날의 하루 값을 붙인다(0.9.3, holiday_next.py). 해당 없으면 그대로."""
+    import period as PD
+    cal = PD.calendar(db, _service())
+    hits = holiday_next.asked(p, left, cal)
+    rows = holiday_next.rows(db, sido, sigungu, hits, cal, kst.today()) if hits else []
+    if not rows:
+        return r
+    tips = [x.replace("(축제 주는 forecast_period에 축제 이름으로)", "") for x in r.get("앞날 참고", [])]
+    body = {holiday_next.WHEN_KEY: holiday_next.when(hits, cal, kst.today()), "외지인이란": OUTSIDER_MEANING, holiday_next.KEY: rows, holiday_next.HOW_KEY: holiday_next.HOW, **_strip_head(r),
+            "앞날 참고": [holiday_next.TIP] + tips}
+    out = _answer(body, "judge", "한국관광공사 한국관광 데이터랩 지역별 방문자 수(통신자료 기반 추정) / " + SOURCE.removeprefix("출처: "), calc=True)
+    # 하루 값부터 말해야 하므로 '판정 말로 시작' 규칙은 뺀다(둘이 어긋남)
+    out["답할 때 지킬 것"] = [x for x in out["답할 때 지킬 것"] if x != VERDICT_FIRST_RULE]
+    out["값의 성격"] += " '지난 해 그날'의 방문자 수는 한국관광공사 값이고, '평소 같은 요일보다'는 이 서비스의 비공식 계산이다."
+    return out
 
 
 def _sunrise_past(sido, sigungu, name, period):

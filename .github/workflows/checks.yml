@@ -43,6 +43,8 @@ jobs:
         run: python tests/test_sunrise.py
       - name: 앞날 물음 — 자료 끝 주에 걸친 기간
         run: python tests/test_forecast_span.py
+      - name: 명절·공휴일 앞날에 지난 해 그날의 하루 값(0.9.3)
+        run: python tests/test_holiday_next.py
       - name: 날짜별 방문자 지역 코드 중복 시험
         run: python tests/test_datalab_codes.py
       - name: 응답 길이 제한 장치 시험
