@@ -96,8 +96,8 @@ live = _ThreadDB(DB, pick=lambda: livecopy.pick(DB))   # 날씨·자료 현황�
 SERVICE = "빅데이터 Insight: 지역별 유입인구"
 # 도구 목록이 바뀌면(추가·삭제·입력값·설명) 세 값을 같이 고친다. 회귀 시험이 TOOLS와 실제 도구가 다르면 잡는다.
 # 결과마다 붙여서, 예전에 연결한 이용자에게도 AI가 '새 도구가 생겼으니 다시 연결'을 알려 주게 한다.
-VERSION = "0.9.0"
-TOOLS_CHANGED = "2026-12-22"
+VERSION = "0.9.1"
+TOOLS_CHANGED = "2027-01-01"
 TOOLS = ["check_festival_visitors", "get_bloom_foliage", "analyze_period", "get_trend", "compare_past_years",
          "rank_regions", "find_peak_periods", "get_events", "forecast_period", "get_national_breakdown", "get_population",
          "get_metadata", "get_data_status", "list_regions", "report_issue", "compare_regions", "describe_region"]
@@ -200,7 +200,7 @@ OUTSIDER_KEYS = ("외지인", "방문자(관광공사", "방문자 수")
 JUDGE_KEYS = ("판정",)
 WEEK_KEYS = ("주차", "week", "기간(월–일)", "날짜", "주마다")
 DAY_KEYS = ("data", "날짜별", "dates", "일정", "날마다")
-LIFE_EST_KEYS = ("추정 생활인구", "추정 체류인구", "추정 범위(명", "넓은 범위(명")   # get_population 추정 칸(한 달·여러 달 이름이 다름)
+LIFE_EST_KEYS = ("추정 범위(명", "냈을 범위(명")   # get_population 추정 칸(한 달·여러 달 이름이 다름)
 TREND_RULE = ("여러 해에 걸쳐 외부 유입이 늘었다·줄었다고 확정하지 말 것(해마다 통신사 가입자 등 바탕이 달라 원값 추세는 믿기 어렵다). "
               "해마다 비교는 같은 주의 평소 대비 판정끼리 하고, 바탕이 바뀐 한계를 밝힌 뒤 장기 추세는 KOSIS 이사·한국관광 데이터랩을 안내할 것.")
 RULE_TABLE = [
@@ -296,7 +296,7 @@ RULE_TABLE = [
     dict(text="추정치를 말할 때는 이 한 줄도 함께 말할 것: 생활인구는 주민등록 주소를 집으로 보고, 이 추정의 바탕인 이동 건수는 한 달 동안 밤(0–6시)에 가장 오래 머문 곳을 집으로 본다. "
               "그래서 주소와 실제 사는 곳이 다른 사람(다른 지역 대학에 다니는 학생, 군 장병 등)이 많은 지역은 차이가 날 수 있다. "
               "이 지역이 그렇다는 뜻은 아니니 지역 사정을 지어내 붙이지 말 것.", keys=LIFE_EST_KEYS),
-    dict(text="추정은 늘 범위로 말하고, 가운데 값 하나(예: '약 5.32만 명')로 줄여 말하지 말 것. 첫 문장에도 범위를 쓸 것. "
+    dict(text="추정은 늘 범위를 먼저 말하고, 가운데 값은 결과의 반올림한 값을 그 뒤에만 덧붙일 것(가운데 값 하나로 줄여 말하지 말 것). '이용자에게 할 말'이 있으면 그 문장을 살려 쓸 것. "
               "표로 낼 때는 공표 값과 추정치를 다른 칸에 두고, 추정 칸에는 범위를 넣을 것(한 줄 시계열처럼 보이지 않게).",
          keys=LIFE_EST_KEYS),
     dict(text="보고서·자료에 쓸 때는 '생활인구 ○만 명'이 아니라 결과의 '보고서용 표기 예'를 그대로 권할 것(범위 포함).", keys=("보고서용 표기 예",)),
@@ -306,8 +306,6 @@ RULE_TABLE = [
     dict(text="성별·연령별 체류인구, 체류일수, 숙박 여부, 카드 사용액은 이 서비스로 추정할 수 없다고 말하고 숫자를 만들지 말 것. "
               "공표된 달의 이런 값은 생활인구 공표 보도자료(KOSIS 표에는 성별·연령만 있음), 카드·소비 금액은 "
               "한국관광 데이터랩 '관광소비'를 안내할 것.", tools=("get_population",)),
-    dict(text="'그 달 나우캐스트 관외 유입 주 평균(건)'은 하루 평균 이동 건수(그 달 주차들의 하루 평균을 평균낸 값)다. "
-              "'주 평균 ○건'이라고 옮기지 말고 '하루 평균 ○건'이라고 말할 것.", keys=("관외 유입 주 평균",)),
     dict(text="아직 공표되지 않은 달의 추정값은 공식 수치처럼 인용하거나 퍼뜨리지 말 것. 주의 상자에 공표일이 없으면 결과의 공표 예상 시기를 답 글에서 알릴 것.",
          keys=("생활인구 공표", "공표 예정")),
     # 외국인 수(0.8.3): 원자료 집계가 바뀐 날을 넘어 비교하는 일은 결과 둘을 따로 불러 생기는 때가 많음
@@ -413,7 +411,7 @@ def _profile_calc(sido, sigungu):
         warn = ("주거 중심 도시 지역: 주간 오르내림은 맞지만 몇 달에 걸친 추세는 실제 방문 변화와 어긋날 수 있다"
                 "(서울 검증에서 양천·관악·은평 추세 상관 0.01–0.48). 몇 달 추세를 단정하지 말 것(추세 해석 주의).")
     elif share is not None and share >= 30:
-        warn = "주민 30% 이상이 다른 지역으로 출근하는 지역: 생활인구 추정·몇 달 추세 해석은 신뢰도가 낮다."
+        warn = "주민 30% 이상이 다른 지역으로 출근하는 지역: 몇 달 추세 해석은 신뢰도가 낮다."
     if warn:
         out["추세 해석 주의"] = warn
     ts = safe.call("관광지 방문객 몫", tourism.share, db, sido, sigungu)
@@ -443,6 +441,7 @@ def _keys(x, out=None):
 def _marks(txt):
     """값으로만 알 수 있는 표지(여러 해·연휴 주·프로야구). 결과 글 전체에서 한 번 봄."""
     m = set()
+    txt = re.sub(r'"공휴일": "(?:[^"]*,)?(?:설날|추석) 연휴(?:,[^"]*)?"', "", txt)   # 날짜 줄의 '추석 연휴' 표시는 '연휴 주' 표지가 아님
     if "연휴" in txt or "설·추석" in txt:
         m.add("연휴")
     if "프로야구" in txt:
@@ -546,7 +545,7 @@ def _foreign_boxes(a, b):
 def _caution_box(r, kind, keys):
     """주의 상자(0.8.3): 걸리는 것만 한 상자에 이어 씀. 판정·비교·공표 값만 든 결과면 빈 글."""
     lines = []
-    if kind == "lifepop" and any(t in k for t in ("과거 둘 중 한 번은 이 범위 안", "넓은 범위(명") for k in keys):
+    if kind == "lifepop" and lifepop.RANGE_KEY in keys:
         if str(r.get("등급", "")).startswith("B("):
             lines += ["🔎 **생활인구를 공표하지 않는 지역의 추정값입니다**",
                       "비교할 공표값이 없어 정확도를 확인할 수 없으므로 참고용으로만 활용하시기 바랍니다."]
@@ -2022,7 +2021,7 @@ def get_population(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
     단위: [달 · 생활인구 참고 추정(명) · 주민등록인구·등록외국인 공표 값]
     - 이미 공표된 달은 공표 값을 준다(추정하지 않음). 여러 달은 year_month(시작)·end_month(끝)로 한 번에 부른다(최대 36개월, 'YYYY-MM').
     - with_estimate=True면 공표된 달에도 '그 전 달까지만 알았다면' 낸 추정과 공표 값의 차이를 붙인다(이용자가 원할 때만).
-    - 공표되지 않은 지역은 타지역 통근 비율 30% 미만이면 공표 지역에서 배운 공식으로 범위를 주고(확인 불가능한 추정), 30% 이상(대도시 구 등)은 추정하지 않는다.
+    - 공표되지 않은 지역은 공표 지역에서 배운 공식으로 범위를 준다(확인 불가능한 추정). 구가 있는 시(수원시 등)는 시 이름이면 구마다와 합계를 준다(한 번에 6개월까지). 서울은 생활인구를 추정하지 않고 까닭을 알려 준다(주민등록인구는 줌).
     - 생활인구는 KOSIS 표 등을 조합해 직접 계산하지 말고 이 도구를 쓴다."""
     fmt = lambda v: v.replace("-", "").replace(".", "")[:6]
     ym, ye = fmt(year_month), fmt(end_month or "")
@@ -2030,13 +2029,20 @@ def get_population(sido: Sido, sigungu: Sigungu, year_month: YearMonth,
             ye and not (len(ye) == 6 and ye.isdigit() and 1 <= int(ye[4:]) <= 12)):
         return {"error": "year_month·end_month 형식은 'YYYY-MM'(예: '2026-09')."}
     city = citywide.get(db, sido, sigungu)
-    if city and not analysis.series(db, sido, sigungu):
-        return {"error": f"{sigungu}는 생활인구·주민등록인구를 구마다 볼 수 있어요. 구 이름으로 다시 부를 것: {', '.join(city['gus'])}."}
+    if city and (ye or ym) < ym:
+        return {"error": "end_month가 year_month보다 앞선다. 시작 달을 year_month에, 끝 달을 end_month에 넣을 것."}
+    if city and len(lifepop.months_between(ym, ye or ym)) > lifepop.CITY_MONTHS:
+        return {"error": f"시 전체는 한 번에 {lifepop.CITY_MONTHS}개월까지 볼 수 있다. 기간을 나누거나 구 이름으로 부를 것: {', '.join(city['gus'])}."}
     # 0.6.4: 목록에 없는 이름이면 다른 Tool처럼 먼저 알려 줌(11-22: '세종특별자치시/세종시'에 '통근 비율 자료 없음'이라는 엉뚱한 이유)
-    if not analysis.series(db, sido, sigungu):
+    if not city and not analysis.series(db, sido, sigungu):
         return {"error": "지역을 찾지 못함. list_regions로 시도·시군구 이름을 확인할 것."}
     src = "생활인구·주민등록인구·등록외국인: 국가데이터처·행정안전부·법무부(KOSIS) / " + SOURCE.removeprefix("출처: ")
-    if (ye and ye != ym) or with_estimate:
+    fm = sorted(m for m in safe.call("채운 달", lifepop.filled_months, db, sido, sigungu, default=()) if ym <= m <= (ye or ym))
+    if fm:                                    # KOSIS에 없어 행정안전부 엑셀 값으로 채운 달
+        src = f"{', '.join(f'{m[:4]}-{m[4:]}' for m in fm)} 생활인구: {lifepop.MOIS} / " + src
+    if city:                                  # 0.9.1: 구마다 + 합계
+        r = lifepop.estimate_city(db, sido, sigungu, city["gus"], ym, ye or ym)
+    elif (ye and ye != ym) or with_estimate:
         ye = ye or ym
         if ye < ym:
             return {"error": "end_month가 year_month보다 앞선다. 시작 달을 year_month에, 끝 달을 end_month에 넣을 것."}
@@ -2166,7 +2172,7 @@ def _city_festival_check(sido, sigungu, name, p):
     r = done[-1]
     out = {"축제": r["name"], "지역": f"{sido} {sigungu} 전체", "본 회차": f"{r['s']}–{r['e']}",
            "시 전체 안내": f"이 축제가 어느 구에서 열렸는지는 이 서비스에 없어 {sigungu} 전체 사람 수로 보여 준다. "
-                       "시 전체는 커서 축제 하나의 영향이 작게 보일 수 있다 — '축제 효과가 없었다'고 말하지 말 것. " + citywide.note(sigungu)}
+                       "시 전체는 커서 축제 하나의 영향이 작게 보일 수 있다 — '축제 효과가 없었다'고 말하지 말 것. " + citywide.note_daily(sigungu)}
     D = get_datalab_daily(sido, sigungu, r["s"], r["e"], "외지인")
     if "error" in D:
         out["날짜별 외지인"] = "없음 — " + D["error"]
@@ -2439,7 +2445,7 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
     city = citywide.get(db, sido, sigungu)
     if city:
         out["지역"] += " 전체"
-        out["시 전체 안내"] = citywide.note(sigungu)
+        out["시 전체 안내"] = citywide.note_daily(sigungu) if kind == "외지인" else citywide.note(sigungu)
     if kind == "외지인":
         out["외지인이란"] = OUTSIDER_MEANING
     first, dl = daily.bounds(db, cs, div)
@@ -2535,7 +2541,7 @@ def get_datalab_daily(sido: Sido, sigungu: Sigungu, start_date: str, end_date: s
             d += dt.timedelta(days=1)
             continue
         if d in hol:
-            row["공휴일"] = hol[d]
+            row["공휴일"] = daily.holiday_label(d, hol)
         if d in wx:
             row["날씨"] = wx[d]
         rows.append(row)
@@ -2606,6 +2612,7 @@ def _city_week(sido, sigungu, city, wo):
     if "error" in D:
         return D
     D = _strip_head(D)
+    D["시 전체 안내"] = citywide.note(sigungu)             # 한 주는 아래 '주의'와 구마다 판정이 말하는 법을 맡음
     tb = safe.call("판정 표(시 전체)", analysis.region_table, db, sido, *city["gus"], default={}) or {}
     gu = []
     for g in city["gus"]:

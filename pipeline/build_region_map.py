@@ -90,9 +90,11 @@ def from_old(df, nm_has_sido):
     d = df[["C1", "C1_NM"]].drop_duplicates()
     out = {}
     for c, n in zip(d.C1.astype(str), d.C1_NM):
-        sd = OLD.get(c[:2])
+        sd, full = OLD.get(c[:2]), n
         if nm_has_sido and " " in n:
             n = n.split(" ", 1)[1]
+            if full.startswith("전남광주"):         # 코드가 새로 바뀌어 와도 이름으로 광주·전남을 가름
+                sd = "광주" if n in GWANGJU_GU else "전남"
         out.setdefault(key(sd, n), set()).add(c)
     return out
 

@@ -64,6 +64,11 @@ r = S.analyze_period("경기도", "2026-10-05~2026-10-11", "수원시")
 assert "error" not in r, r
 assert [x["방문자(관광공사, 명)"] for x in r["data"]] == [3500] * 5 + [4550] * 2, r["data"]
 assert "시 전체 안내" in r and r["지역"] == "경기도 수원시 전체"
+# 날짜별 결과에는 말하는 법이 붙고(시 전체에 '많음' 판정 없음), 한 주·외국인은 겹쳐 세는 까닭만
+SAY = "수원시 전체에는 없다"
+assert SAY in r["시 전체 안내"], r["시 전체 안내"]
+assert SAY not in S.analyze_period("경기도", "2026.10.2주차", "수원시")["시 전체 안내"]
+assert SAY not in S.compare_past_years("경기도", "수원시", "2026-10-07")["시 전체 안내"]
 # ③
 r = S.analyze_period("경기도", "2026-11-16~2026-11-22", "수원시")
 est = [x for x in r["data"] if "추정 아래·위(명)" in x]
@@ -99,8 +104,14 @@ assert r["지역 성격"][S.INTENSITY] == 0.46 and old_cells[0] in r and "읽는
 S.analysis.series, S._profile, S.analysis.region_table = keep
 # ⑥
 for r in (S.get_trend("경기도", "수원시"), S.find_peak_periods("경기도", "수원시"), S.get_events("경기도", "수원시", "2026-10"),
-          S.forecast_period("경기도", "수원시", period="2027-01-12"), S.get_population("경기도", "수원시", "2026-09")):
+          S.forecast_period("경기도", "수원시", period="2027-01-12"), S.get_population("경기도", "수원시", "2026-01", "2026-09")):
     assert "수원시 장안구" in r["error"], r
+# 0.9.1: 생활인구는 시 전체도 구마다 추정해 더함
+keep_city, seen = S.lifepop.estimate_city, []
+S.lifepop.estimate_city = lambda db, sido, sg, gus, a, b: seen.append((sg, list(gus), a, b)) or {"지역": sg}
+assert "error" not in S.get_population("경기도", "수원시", "2026-09")
+assert seen and seen[0][0] == "수원시" and "수원시 장안구" in seen[0][1] and seen[0][2:] == ("202609", "202609"), seen
+S.lifepop.estimate_city = keep_city
 # ⑦
 r = S.analyze_period("경기도", "2026-10-05~2026-10-11", "수원시 장안구")
 assert "시 전체" not in txt(r.get("지역")) and "시 전체 안내" not in r and r["data"][0]["방문자(관광공사, 명)"] == 1000
@@ -113,6 +124,7 @@ r = S.check_festival_visitors("경기도", "수원시 장안구", "수원재즈�
 assert r["지역"] == "경기도 수원시 영통구" and r["본 회차"].startswith("2025-09-19"), r
 r = S.check_festival_visitors("경기도", "성남시", "성남페스티벌")
 assert r["지역"] == "경기도 성남시 전체" and r["본 회차"] == "2026-10-23–2026-10-25" and len(r["날짜별 외지인"]) == 3, r
+assert "성남시 전체에는 없다" in r["시 전체 안내"], r
 assert "회차별 이동(주된 주, 평소 대비)" not in r and "2025-09-19–2025-09-28" in txt(r)
 r = S.check_festival_visitors("경기도", "성남시 중원구", "성남페스티벌", "2025")
 assert r["지역"] == "경기도 성남시 전체" and r["본 회차"].startswith("2025-09-19"), r

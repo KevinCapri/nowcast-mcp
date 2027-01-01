@@ -12,16 +12,25 @@ KOSIS는 한 번에 4만 셀까지라 기간을 1년씩 나눠 부름.
 등록외국인은 KOSIS 자체 코드(AC149), 생활인구는 개편 전 이름 →
 지역 연결표는 이름이 아니라 코드와 개편 이력으로 따로 만든다.
 
+생활인구는 KOSIS 표에 비어 있는 지역·달만 행정안전부 공표 엑셀 값(server/lifepop_fill.csv)으로 채운다. 2026년 7–9월은
+행정구역 개편으로 이름이 바뀐 18곳(전남광주통합특별시 17곳·인천 제물포구)이 KOSIS 표에 없었다(2026-12-30 확인).
+KOSIS에 들어온 값이 있으면 언제나 그 값을 쓴다.
+
 쓰는 법: KOSIS_KEY=... python pipeline/load_kosis.py [표 이름 ...]
 """
 import datetime as dt
 import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import requests
 
+from build_region_map import from_old
 from common import connect, get, key
+
+FILL = Path(__file__).resolve().parent.parent / "server" / "lifepop_fill.csv"
+FILLED = "계(행정안전부 엑셀)"        # 채운 줄의 ITM_NM. update.lifepop_waiting과 server/lifepop.py가 이 이름으로 알아봄
 
 URL = "https://kosis.kr/openapi/Param/statisticsParameterData.do"
 
@@ -66,12 +75,31 @@ def fetch(k, spec):
     return df
 
 
+def places(df):
+    """생활인구 표의 코드 → (짧은 시도, 시군구). 옛 이름·새 이름이 섞여도 같은 곳이면 같은 값."""
+    return {c: k for k, cs in from_old(df, True).items() for c in cs}
+
+
+def fill_life_pop(df):
+    """KOSIS에 없는 지역·달만 행정안전부 값으로 채운다. 같은 곳이 다른 코드로 들어와 있어도 겹쳐 넣지 않는다."""
+    f = pd.read_csv(FILL, dtype={"PRD_DE": str, "C1": str})
+    where, mine = places(df), places(f)
+    have = {(str(p), where.get(str(c))) for p, c in df.loc[df["DT"].notna(), ["PRD_DE", "C1"]].drop_duplicates().itertuples(index=False)}
+    f = f[[(p, mine[c]) not in have for p, c in zip(f["PRD_DE"], f["C1"])]].assign(ITM_ID="T001", ITM_NM=FILLED)
+    if len(f):
+        print("life_pop: KOSIS에 없어 행정안전부 값으로 채움", len(f), "줄,", f["C1"].nunique(), "곳")
+        df = pd.concat([df, f], ignore_index=True)
+    return df
+
+
 def main():
     k = key("KOSIS_KEY")
     names = sys.argv[1:] or list(TABLES)
     con = connect()
     for n in names:
         df = fetch(k, TABLES[n])
+        if n == "life_pop" and len(df):
+            df = fill_life_pop(df)
         df.to_sql(f"kosis_{n}", con, if_exists="replace", index=False)
         con.commit()
         print(n, len(df), "행", df["PRD_DE"].min() if len(df) else "", "~", df["PRD_DE"].max() if len(df) else "")

@@ -106,13 +106,15 @@ def due(st, name, days):
 
 def lifepop_waiting():
     """보도계획의 생활인구 공표일이 지났는데 그 분기 마지막 달이 아직 KOSIS 표에 없으면 True(11-25 확정).
-    KOSIS 표는 보도 다음 날쯤 갱신됨(2026Q2: 보도 10-29, KOSIS 10-30). 표가 없거나 읽기 실패면 False."""
+    KOSIS 표는 보도 다음 날쯤 갱신됨(2026Q2: 보도 10-29, KOSIS 10-30). 표가 없거나 읽기 실패면 False.
+    새 달이 들어왔어도 앞 분기에 있던 지역이 다 안 들어왔으면 계속 True(2026Q3에 107곳 중 89곳만 들어옴)."""
     try:
         con = sqlite3.connect(DB, timeout=30)
         try:
             plans = con.execute("SELECT key, date FROM release_plan WHERE date <= ?",
                                 (now().date().isoformat(),)).fetchall()
             latest = con.execute("SELECT MAX(PRD_DE) FROM kosis_life_pop").fetchone()[0]
+            missing = latest and lifepop_missing(con, str(latest))
         finally:
             con.close()
     except Exception:
@@ -121,7 +123,15 @@ def lifepop_waiting():
         y, q = int(k[:4]), int(k[-1])
         if str(latest or "") < f"{y}{q * 3:02d}":
             return True
-    return False
+    return bool(plans and missing)
+
+
+def lifepop_missing(con, latest):
+    """가장 늦은 달에 KOSIS가 준 지역 수가 석 달 전보다 적으면 True. 우리가 채운 줄(load_kosis.FILLED)은 KOSIS가 준 것으로 안 침."""
+    t = int(latest[:4]) * 12 + int(latest[4:]) - 1 - 3
+    named = "ITM_NM" in {c[1] for c in con.execute("PRAGMA table_info(kosis_life_pop)")}
+    n = lambda m, extra="": con.execute(f"SELECT COUNT(DISTINCT C1) FROM kosis_life_pop WHERE PRD_DE=?{extra}", (m,)).fetchone()[0]
+    return n(latest, " AND ITM_NM NOT LIKE '%행정안전부%'" if named else "") < n(f"{t // 12}{t % 12 + 1:02d}")
 
 
 def new_lifepop_region():

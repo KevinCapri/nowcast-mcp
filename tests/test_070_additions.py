@@ -49,7 +49,7 @@ assert src.count("생활인구는 주민등록 주소를 집으로 보고") == 1
 assert "2023년 6월쯤" not in src and src.count("2023년 5월 말쯤") == 6   # 0.8.0: rank_regions·find_peak_periods 설명에 둘 더
 
 # ⑨ 생활인구 규칙: 가운데 값 하나로 줄이지 말 것 ⑩ 축제 배수 칸 이름 ⑪ 사이트 11/14 줄 ⑫ 지난 24시간 이용 요약
-assert "가운데 값 하나(예: '약 5.32만 명')로 줄여 말하지 말 것" in src
+assert "가운데 값 하나로 줄여 말하지 말 것" in src
 assert "지난 회차 평균의 평소 등락 대비 몇 배(이용자가 물을 때만 말함)" in (ROOT / "festival.py").read_text(encoding="utf-8")
 html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
 assert "MCP 개발 → 시범 운영 → 자료 보완 및 기능 개선" in html and "og.png?v=" in html

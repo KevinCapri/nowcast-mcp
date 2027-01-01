@@ -33,6 +33,8 @@ jobs:
           python tests/compare_small.py /tmp/base .
       - name: 마트 읽기 창구 시험(0.7.6)
         run: python tests/test_mart.py
+      - name: service.db 줄 수 견주기 시험
+        run: python tests/test_service_shrink.py
       - name: 날씨·자료 현황 로컬 사본 시험
         run: python tests/test_livecopy.py
       - name: 속도 고침이 값을 안 바꾸는지(지역 하나만 읽기·관광지·다시 계산 건너뛰기)
@@ -41,6 +43,8 @@ jobs:
         run: python tests/test_festival_fix.py
       - name: 해돋이 물음은 새해 첫날로
         run: python tests/test_sunrise.py
+      - name: 설·추석 당일과 연휴 나눠 적기
+        run: python tests/test_holiday_label.py
       - name: 앞날 물음 — 자료 끝 주에 걸친 기간
         run: python tests/test_forecast_span.py
       - name: 날짜별 방문자 지역 코드 중복 시험
@@ -64,11 +68,13 @@ jobs:
       - name: 이동 표 메모리 시험
         run: python tests/test_moves_memory.py
       - name: 미공표 지역 생활인구 공식 시험(0.6.5)
-        run: python tests/test_lifepop_065.py
+        run: python tests/test_lifepop_091.py
       - name: 생활인구 여러 달 한 번에 시험(0.6.6)
         run: python tests/test_lifepop_range.py
       - name: 생활인구를 새로 공표한 지역 시험
         run: python tests/test_new_lifepop_region.py
+      - name: 생활인구 빠진 지역 채우기 시험
+        run: python tests/test_lifepop_fill.py
       - name: 생활인구 공표일(보도계획) 시험
         run: python tests/test_release_plan.py
       - name: 전통시장 장날 자료(API) 시험

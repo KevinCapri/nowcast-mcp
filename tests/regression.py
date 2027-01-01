@@ -39,7 +39,7 @@ CASES = [
     ('analyze_period', {"sido": "없는도", "sigungu": "없는군", "period": "2025.01.1주차"}),
     ('rank_regions', {"period": "2025.10.1주차", "top": 5}),
     ('get_population', {"sido": "강원특별자치도", "sigungu": "화천군", "year_month": "2026-10"}),
-    ('get_population', {"sido": "경기도", "sigungu": "가평군", "year_month": "2026-09"}),
+    ('get_population', {"sido": "경기도", "sigungu": "가평군", "year_month": "2026-11"}),
     ('get_population', {"sido": "경기도", "sigungu": "가평군", "year_month": "2026-06"}),   # 이미 공표된 달 — 추정 달과 달리 안 바뀜
     ('forecast_period', {"sido": "강원특별자치도", "sigungu": "화천군", "festival_name": "산천어"}),
     ('get_events', {"sido": "경상북도", "sigungu": "경주시", "period": "2025-10"}),
