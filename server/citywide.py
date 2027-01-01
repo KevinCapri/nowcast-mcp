@@ -13,6 +13,10 @@ import analysis
 
 NOTE = ("{city} 전체를 한 번에 센 사람 수예요. 구마다 나온 사람 수를 더하면 같은 사람이 여러 구에서 겹쳐 세어져 "
         "이 값보다 커지니 더하지 말 것.")
+# 날짜별 % 를 보고 AI가 시 전체에 구 판정 이름('많음')을 붙이는 일이 있어, 대신 할 말을 함께 적음
+SAY = (" 평소와 견줄 때는 '평소 같은 요일보다 ○% 많았다'처럼 날짜와 %로 말할 것. '많음·적음' 판정은 이동 건수로 구마다 내는 것이라 "
+       "{city} 전체에는 없다. 이용자가 '많음이었어?'라고 물으면 시 전체로는 그 판정을 내지 않는다고 먼저 말하고 %를 보여 줄 것. "
+       "구의 판정으로 시 전체를 짐작하지 말 것.")
 WHY = "구마다의 이동 건수를 더하면 같은 시 안에서 오간 이동까지 섞여 부풀어요"
 _cache = {"key": None, "map": {}}
 _lock = threading.Lock()
@@ -65,6 +69,11 @@ def short(gus):
 
 def note(sigungu):
     return NOTE.format(city=sigungu)
+
+
+def note_daily(sigungu):
+    """날짜별 결과용: 겹쳐 세는 까닭 + 평소와 견주어 말하는 법."""
+    return (NOTE + SAY).format(city=sigungu)
 
 
 def guide(db, sido, sigungu, what, why=WHY):

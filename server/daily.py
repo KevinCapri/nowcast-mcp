@@ -150,6 +150,17 @@ def holidays(db):
     return _cached("hol", f)
 
 
+def holiday_label(d, hol):
+    """날짜 줄에 적을 공휴일 이름. 설·추석 사흘은 이름이 모두 같아 가운데 날만 '당일', 앞뒤는 '연휴'로 나눔(사흘이 아니면 그대로)."""
+    out = []
+    for n in hol[d].split(","):
+        if n in ("설날", "추석"):
+            on = {k for k in range(-2, 3) if n in hol.get(d + dt.timedelta(days=k), "").split(",")}
+            n += {(-1, 0, 1): " 당일", (0, 1, 2): " 연휴", (-2, -1, 0): " 연휴"}.get(tuple(sorted(on)), "")
+        out.append(n)
+    return ",".join(out)
+
+
 def bounds(db, cs, div=2):
     """그 지역 방문자 자료의 첫 날·마지막 날. 지역 코드로 좁혀 색인(signguCode, touDivCd, day)을 탐
     (표 전체 MIN·MAX는 색인을 못 써 Azure 저장소에서 느림)."""

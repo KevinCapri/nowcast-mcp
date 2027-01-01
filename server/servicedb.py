@@ -272,6 +272,13 @@ def _region_code(con):
     return out
 
 
+def shrunk(prev, now):
+    """직전에 끼운 것보다 줄 수가 5% 넘게 준 표. m11_fit은 자료가 아니라 계산 방법 수만큼 줄이 있어(0.9.1부터 하나) 견주지 않음
+    — 비었는지는 따로 봄."""
+    return [f"{t} 줄 수 {prev[t]} → {n}(5% 넘게 줄어듦)" for t, n in now.items()
+            if t != "m11_fit" and prev.get(t) and n < prev[t] * 0.95]
+
+
 def build():
     t_all = time.time()
     steps, problems = [], []
@@ -539,17 +546,16 @@ def build():
     con.commit()
     step("M10 비교표", t, rows=len(wob))
 
-    # M11 미공표 지역 생활인구 공식(세 방법)
+    # M11 미공표 지역 생활인구 공식
     _phase("M11")
     t = time.time()
     con.execute("CREATE TABLE m11_fit(method, v)")
-    for meth in ("dl", "sub", "nc"):
-        try:
-            con.execute("INSERT INTO m11_fit VALUES(?,?)", (meth, _j(lifepop._fit_build(db, meth))))
-        except Exception as e:
-            problems.append(f"M11 {meth} 실패 {e!r}")
+    try:
+        con.execute("INSERT INTO m11_fit VALUES(?,?)", ("all", _j(lifepop._fit_build(db))))
+    except Exception as e:
+        problems.append(f"M11 실패 {e!r}")
     con.commit()
-    step("M11 생활인구 공식", t, rows=3)
+    step("M11 생활인구 공식", t, rows=1)
 
     # 몰래 대조: 마트 값이 지금 서비스가 쓰는 길(기간 순위 표·지역 성격)과 같은지
     _phase("대조")
@@ -602,9 +608,7 @@ def build():
     warnings = list(code_warn)
     if side_fail:
         warnings.append(f"곁가지 실패(지금 서비스와 같은 곁가지 — 안 끼울 까닭은 아님): {side_fail}")
-    for t_, n_ in counts.items():                         # 직전보다 크게 줄면 문제
-        if prev_counts.get(t_) and n_ < prev_counts[t_] * 0.95:
-            problems.append(f"{t_} 줄 수 {prev_counts[t_]} → {n_}(5% 넘게 줄어듦)")
+    problems += shrunk(prev_counts, counts)               # 직전보다 크게 줄면 문제
     nulls = {t_: con.execute(f"SELECT COUNT(*) FROM {t_} WHERE code IS NULL").fetchone()[0]
              for t_ in ("m9_profile", "m1_week", "m2_events", "m5_festival", "m5_first_time", "m10_wobble")}
     if nulls.get("m1_week") or nulls.get("m9_profile"):

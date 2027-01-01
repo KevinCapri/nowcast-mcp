@@ -433,7 +433,8 @@ def _official(sido, sigungu, start_wo, end_wo):
     show = in_range[-1] if in_range else latest
     peak = max(in_range, key=lambda m: live[m]) if in_range else None
     item = {"공표": True, "달": _ym_label(show), "값": round(live[show]),
-            "출처": "국가데이터처(mods.go.kr), 「생활인구」", "최근 공표 달": _ym_label(latest)}
+            "출처": ("행정안전부(mois.go.kr), 「인구감소지역 생활인구 산정 결과」" if show in lifepop.filled_months(_conn(), sido, sigungu)
+                   else "국가데이터처(mods.go.kr), 「생활인구」"), "최근 공표 달": _ym_label(latest)}
     if peak and peak != show:
         item["기간 중 가장 많은 달"] = {"달": _ym_label(peak), "값": round(live[peak])}
     if not in_range:                                 # 고른 기간 밖의 달을 보여 줄 때는 그 이유를 적는다
