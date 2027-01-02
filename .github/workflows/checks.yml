@@ -41,6 +41,8 @@ jobs:
         run: python tests/test_speed_paths.py
       - name: 축제 실제 일정 고침(festival_fix.csv)
         run: python tests/test_festival_fix.py
+      - name: 빠졌던 축제·이름 똑같은 축제·옆 구에서 찾기
+        run: python tests/test_festival_missing.py
       - name: 해돋이 물음은 새해 첫날로
         run: python tests/test_sunrise.py
       - name: 설·추석 당일과 연휴 나눠 적기
